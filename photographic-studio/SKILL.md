@@ -3,7 +3,7 @@ name: photographic-studio
 description: 独立的非人像摄影后期工作流，面向任何能看图的 agent。用户发来一张或多张照片并要求修图（例如“修”“修一下这张”“修成成片”）时使用，适用于建筑、街景、风光、园林、夜景、室内、静物、展品等非人像照片。大模型读片、写导演单、定构图，宿主的图像编辑工具出片，确定性工具贴回关键细节、裁切、保护高光、拦下硬故障，直接交付一张成片；按宿主实际具备的工具分级执行。
 ---
 
-# Photographic Studio v1.6.4
+# Photographic Studio v1.6.5
 
 用户发来照片、说一句“修”，就得到一张成片：**有明显的摄影表现力、仍然像原片、符合真实的光、看不出 AI 痕迹**。表现力第一，其余三条同时成立。
 
@@ -20,6 +20,8 @@ description: 独立的非人像摄影后期工作流，面向任何能看图的 
 运行 `optional/selfcheck.py`，再确认自己有没有图像编辑工具（下称 G）。定级：**T1** 有 G 且能跑代码（走第 3 节）；**T2** 只能跑代码（第 4 节快速 N 直出）；**T3** 只有 G（第 3 节只做 1、3 步，交付 G 稿并注明“未做确定性检查”）；**T4** 都没有（一句话说明做不了）。
 
 ## 3. “修”（T1 主线，多张照片逐张做）
+
+**一条消息有 2 张以上时**（v1.6.5）：动手前先数消息里有几张，运行 `python3 optional/batch_check.py start 批次.json 张数 原片1 原片2 …`（原片按处理顺序写）。结果不是 `OK` 时，先告诉用户“消息里 X 张，读到 Y 张”和缺哪张，再继续。
 
 **第 1 步 读片，写进参数文件和一行记录**
 
@@ -60,7 +62,7 @@ description: 独立的非人像摄影后期工作流，面向任何能看图的 
 
 **第 4 步 一条命令出片**
 
-`python3 optional/pipeline.py 原片 G 参数.json 成片.png 回执.json --g-direct`（博物馆加 `--genre=museum`，夜景加 `--genre=night`；第 2 张 G 加 `--g-draw=2 --g-prev=第1张G的文件`）。它做对齐、keep 贴回、裁掉 G 没画到的窄边、构图裁切、高光保护，几秒钟跑完。**交不交付只看 `verdict`**：
+`python3 optional/pipeline.py 原片 G 参数.json 成片.png 回执.json --g-direct --g-draw=1`（博物馆加 `--genre=museum`，夜景加 `--genre=night`；第 2 张 G 改成 `--g-draw=2 --g-prev=第1张G的文件`；`--g-draw` 每次都要写，回执 `summary` 才记得清用的是第几张）。它做对齐、keep 贴回、裁掉 G 没画到的窄边、构图裁切、高光保护，几秒钟跑完。**交不交付只看 `verdict`**：
 
 - `DELIVER_G_DIRECT`：交付。回执 `next` 里有“哨兵提醒”时（v1.6.0，只报不拦：G 的细纹理明显比原片强，或原片很暗处多出了细节），先按提醒去那个位置对照原片看一眼：确认是第④条硬伤就补抽第 2 张，没问题就照常交付，回执第二行写“复看了某处：无问题”。色彩倍数、物理检查、接缝数值、`small_flags` 都只是记录，不是失败。但回执 `physics_final.serious` 里有 halo、spotlight_glow 或 sky_glow，或者 `drift.verdict` 是 `REPORT: non-sky chroma ratio` 时，交付前在成片上对照原片复看那个位置：有假光或过艳就按硬伤处理，补抽第 2 张；没问题就照常交付，回执第二行写“复看了某处：无问题”。
 - `REDRAW_G: …`：G 返回了拼图或构图变了、对不上。按 `next` 补抽第 2 张，加 `--g-draw=2 --g-prev=第1张G的文件` 重跑。
@@ -75,6 +77,7 @@ description: 独立的非人像摄影后期工作流，面向任何能看图的 
 - **成片和中间稿都要能点开、能直接存进手机“照片”App**（v1.6.0，用户 2026-11-26 iPhone 实测：代码在对话里显示的图存不了，.jpg 链接点开后可以存）。所以：用 `python3 optional/to_jpeg.py 成片.png 成片_编号.jpg` 转成 JPEG（原尺寸、质量 95），以**可点击的 .jpg 链接**交付；用了 G 的，把实际用的那张 G 稿也同样转成 `中间稿_编号.jpg` 给链接，标明“中间稿”。不要用代码把图片显示在对话里代替链接。
 - 存进手机“照片”的说法按宿主写（`references/delivery.md`）。ChatGPT iPhone App 实测：G 中间稿可以直接长按存；.jpg 链接点开后存进的是“文件”，链接下面写一句：“点开链接存到文件 → 在‘文件’里打开 → 分享 → 存储图像，就进了照片”。
 - 宿主自动显示了 G 稿时，在成片链接前写“上面那张是中间稿，以下是成片”。回执只记两行，用户说“看回执”时再读 JSON 汇报：第一行“keep：编号—内容，已在预览图上核对”（或“无需保护”）；第二行“四条硬伤：无”或看到的问题，以及用了第几张 G。
+- **批量收尾**（v1.6.5，开头运行过 `start` 时）：发最后一条回复前运行 `python3 optional/batch_check.py end 批次.json 回执1.json 成片_1.jpg 回执2.json 成片_2.jpg …`（按开头的顺序，每张一组，没产生的写 `-`）。`verdict` 不是 `ALL_OK` 时，把 `lines` 和 `notes` 照实写进回复：`NO_JPG` 先补出 .jpg；`NOT_DELIVERED`（例如没补抽的 `REDRAW_G`、`STOP`）和 `MISSING_INPUT` 如实说明即可，不为凑齐而反复重试。
 
 ## 4. 非生成式 / 严格保真 / 没有 G（T2）
 
@@ -99,6 +102,7 @@ description: 独立的非人像摄影后期工作流，面向任何能看图的 
 | `optional/pipeline.py --quick-n`、`optional/quick_n.py` | 非生成式 / 没有 G：快速 N 直出（v1.6.0：极暗原片自动提一点层次） |
 | `optional/to_jpeg.py` | v1.6.0：成片、中间稿转 JPEG，作为可点击链接交付，iPhone 上能存进照片 App |
 | `optional/look_route.py` | v1.6.3：“原片像素 + G 光色”路线（由 `pipeline.py` 自动调用，内部用 `look_transfer.py`） |
+| `optional/batch_check.py` | v1.6.5：2 张以上时开头核对张数（`start`）、结尾核对每张的回执和成片 .jpg（`end`），只报不改 |
 | `optional/sentinel.py` | v1.6.0：g-direct 自动运行的两个只读哨兵（纹理重画、暗部脑补），结果写进回执 |
 | `references/reframe_rules.md` | 构图手法与必查项的完整版 |
 | `references/physics.md` | 自然光的物理原则 |

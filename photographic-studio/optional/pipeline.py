@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Photographic Studio v1.6.3 - pipeline: everything after the G call, in one command.
+"""Photographic Studio v1.6.5 - pipeline: everything after the G call, in one command.
 Usage: python3 pipeline.py SOURCE G_OUTPUT PARAMS_JSON OUT_PNG [RECEIPT_JSON] --g-direct [--g-draw=2 --g-prev=G1] [--genre=museum|night]
        python3 pipeline.py SOURCE SOURCE PARAMS_JSON OUT_PNG [RECEIPT_JSON] --quick-n
   SOURCE      the original photo;  G_OUTPUT  the host's generative edit (SOURCE / --no-g when there is no G)
@@ -22,12 +22,55 @@ v1.6.3 look route (look_route.py: the original's pixels re-toned with G's light 
 v1.6.2: the v1.4 default route (no flag: finish.py -> settle.py -> harmonize.py ...) and its options (--g-drift,
 --lt-opts, --texture, --settled) were removed from the package; the scripts are archived in the repository's
 legacy/v1.4 folder. Results of --g-direct and --quick-n are unchanged (checked pixel by pixel on the regression set).
+v1.6.5 receipt summary: every receipt gets a "summary" block (added; no existing field is removed or renamed) with
+  skill_version, mode, source_file, source_size, output_size, output_exists, g_draw (null unless --g-draw was given),
+  status, label and reframed. Values that cannot be read are null and listed in summary.missing - never guessed.
+  It is written after the image work, so it never changes a pixel. optional/batch_check.py reads it at the end of a batch.
 Deterministic; never asks; does not call G.
 """
 import json, subprocess, sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+SKILL_VERSION = 'v1.6.5'
+LABELS = (('DELIVER_LOOK', '原片像素 + G 光色'), ('DELIVER_QUICK_N', 'N 直出'), ('DELIVER', 'G 直出 + 细节贴回'))
+
+
+def image_size(path):
+    try:
+        from PIL import Image
+        with Image.open(path) as im:
+            return list(im.size)
+    except Exception:
+        return None
+
+
+def summary(rec, src, out, mode, g_draw):
+    """v1.6.5: the fixed fields a batch check and a human reader need, read from what is really on disk."""
+    verdict = str(rec.get('verdict') or '')
+    output = rec.get('output')
+    exists = bool(output) and Path(output).is_file() and Path(output).stat().st_size > 0
+    status = ('DELIVER' if verdict.startswith('DELIVER') else 'REDRAW_G' if verdict.startswith('REDRAW_G')
+              else 'STOP' if verdict.startswith('STOP') else 'UNKNOWN')
+    label = None
+    if status == 'DELIVER':
+        label = next(name for prefix, name in LABELS if verdict.startswith(prefix))
+        steps = rec.get('steps', {})
+        frames = [steps.get('reframe'), steps.get('g_first', {}).get('reframe'),
+                  steps.get('look', {}).get('reframe'), steps.get('quick_n', {}).get('reframe')]
+        reframed = any(isinstance(f, dict) and f.get('verdict') == 'REFRAMED' for f in frames)
+        if reframed:
+            label += '＋重构'
+    else:
+        reframed = None
+    s = {'skill_version': SKILL_VERSION, 'mode': mode, 'source_file': Path(src).name,
+         'source_size': image_size(src), 'output_size': image_size(output) if exists else None,
+         'output_exists': exists, 'g_draw': g_draw, 'status': status, 'label': label, 'reframed': reframed}
+    needed = ['source_size'] + (['g_draw'] if mode == 'g-direct' else []) + (['output_size'] if status == 'DELIVER' else [])
+    s['missing'] = [k for k in needed if s[k] is None]
+    if status == 'DELIVER' and not exists:
+        s['missing'].append('output_file')
+    return s
 
 
 def tool(name, *args):
@@ -66,10 +109,15 @@ def main():
     src, g, pj, out = a[:4]; rec_p = a[4] if len(a) > 4 else None
     genre = opt.get('genre')
     params = json.loads(Path(pj).read_text(encoding='utf-8') or '{}') if Path(pj).exists() else {}
-    rec = {'tool': 'pipeline.py v1.6.3', 'backend': backend(), 'steps': {}, 'next': []}
+    rec = {'tool': 'pipeline.py v1.6.5', 'backend': backend(), 'steps': {}, 'next': []}
     direct = '--g-direct' in sys.argv
 
+    mode = 'quick-n' if '--quick-n' in sys.argv else 'g-direct' if direct else None
+    g_draw_opt = opt.get('g-draw')
+    g_draw = int(g_draw_opt) if g_draw_opt in ('1', '2') else None
+
     def emit():
+        rec['summary'] = summary(rec, src, out, mode, g_draw)
         text = json.dumps(rec, ensure_ascii=False, indent=1)
         if rec_p: Path(rec_p).write_text(text, encoding='utf-8')
         print(text)
@@ -137,10 +185,7 @@ def main():
             Path(out).unlink(missing_ok=True)
             rec['output'] = None
             rec['verdict'] = trial['verdict'] + ' | NEXT: ' + ' / '.join(rec['next'])
-            text = json.dumps(rec, ensure_ascii=False, indent=1)
-            if rec_p: Path(rec_p).write_text(text, encoding='utf-8')
-            print(text)
-            return 0
+            return emit()
         if trial['verdict'].startswith('FALLBACK'):
             # v1.5.0: a hard G failure delivers quick N in the same command (a few seconds)
             Path(out).unlink(missing_ok=True)
@@ -156,10 +201,7 @@ def main():
             degraded = trial['steps']['g_first']['degraded']
             rec['verdict'] = ('DELIVER | G_FIRST_DEGRADED: ' + ', '.join(degraded)
                               if degraded else trial['verdict'])
-            text = json.dumps(rec, ensure_ascii=False, indent=1)
-            if rec_p: Path(rec_p).write_text(text, encoding='utf-8')
-            print(text)
-            return 0
+            return emit()
         rec['output'] = None
         rec['verdict'] = 'STOP: unexpected g_first verdict ' + str(trial['verdict'])
         return emit()
