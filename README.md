@@ -364,7 +364,9 @@ LICENSE                       ← MIT
 
 ## 📝 Changes
 
-- **v1.6.3** — new route for very dark photos, protected areas over 40% of the frame, or a failed G direct: original pixels + G light & colour; quick N clears haze in dark areas before lifting them. Blind test against Lightroom Auto on 4 photos: 2 wins, 0 ties, 2 losses (lost both bright photos, won both dark ones).
+- **v1.6.5** — run reliability: receipts gain a `summary` block (size, label, G draw, missing fields); new `batch_check.py` checks the photo count at the start of a batch and every delivery at the end. Pictures unchanged (byte-identical to v1.6.4).
+- **v1.6.4** — composition guidance: framing trunks and foliage are not clutter; keep space ahead of a moving subject and balancing negative space; keep strong verticals off the frame edge. Light and colour unchanged.
+- **v1.6.3** — new route for very dark photos, protected areas over 40% of the frame, or a failed G direct: original pixels + G light & colour; quick N clears haze in dark areas before lifting them. Blind test against Lightroom Auto (same-position tap-to-toggle, identical-image sentinels): 12 wins, 0 losses on 12 photos (4 sunny, 4 overcast, 2 food, 1 dim interior, 1 night street; one judge, small sample). An earlier 2–0–2 record is void: it used a side-by-side layout with Lightroom always on the right, and every pick was the right-hand image.
 - **v1.6.2** — slimmer package: scripts and references used only by the v1.4 route moved to `legacy/v1.4/`; results unchanged (pixel-identical).
 - **v1.6.1** — step-1 reading restored to v1.4.1 depth (genre page, story style, craft reading); not separately blind-tested.
 - **v1.6.0** — report-only checks for redrawn texture and invented dark-area detail; better quick N on very dark photos; faster detail restore and safer small boxes; finished photo and G intermediate delivered as .jpg links.
