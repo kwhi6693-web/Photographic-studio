@@ -14,7 +14,7 @@
     <line x1="320" y1="250" x2="320" y2="300" stroke="#c8963e" stroke-width="2" marker-end="url(#arr)"/><line x1="960" y1="250" x2="960" y2="300" stroke="#c8963e" stroke-width="2" marker-end="url(#arr)"/>
     <rect x="60" y="304" width="1160" height="92" rx="14" fill="url(#card)" stroke="#c8963e" stroke-width="1.5"/><text x="640.0" y="344.0" text-anchor="middle" font-size="18" font-weight="600" fill="#e9c46a">deterministic tools</text><text x="640.0" y="369.0" text-anchor="middle" font-size="14" fill="#a9b1c3">skill: optional/ (v1.6 route) · engine: legacy/v1.4/optional/ (archived v1.4 route)</text>
     <line x1="640" y1="452" x2="640" y2="400" stroke="#c8963e" stroke-width="2" marker-end="url(#arr)"/>
-    <rect x="60" y="454" width="1160" height="80" rx="14" fill="url(#card)" stroke="#2c3446" stroke-width="1"/><text x="640.0" y="488.0" text-anchor="middle" font-size="18" font-weight="600" fill="#f3eee4">tests/ + GitHub Actions</text><text x="640.0" y="513.0" text-anchor="middle" font-size="14" fill="#a9b1c3">real photo fixtures · run on every commit</text>
+    <rect x="60" y="454" width="1160" height="80" rx="14" fill="url(#card)" stroke="#2c3446" stroke-width="1"/><text x="640.0" y="488.0" text-anchor="middle" font-size="18" font-weight="600" fill="#f3eee4">tests/ + GitHub Actions</text><text x="640.0" y="513.0" text-anchor="middle" font-size="14" fill="#a9b1c3">real photo fixtures · on every PR update and push to main</text>
     <rect x="60" y="550" width="1160" height="50" rx="14" fill="url(#card)" stroke="#2c3446" stroke-width="1"/><text x="640.0" y="581.0" text-anchor="middle" font-size="15" fill="#a9b1c3">LICENSE: MIT · photos © the author</text>
   </g>
 </svg>

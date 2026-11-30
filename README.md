@@ -66,7 +66,7 @@ Photographic Studio sits in between: **one word, one finished photo**. It reads 
 
 ## 🔁 Input &amp; output
 
-**In a chat (the skill)** — input: one or more photos and one word. Output, for each photo: the finished photo as a .jpg link (plus the G draft it used, marked as the intermediate), one line of point of interest and style, and a label saying how it was made. A delivery has this format:
+**In a chat (the skill)** — input: one or more photos and one word. Output, for each photo: the finished photo as a .jpg link (plus, when G was used, the G draft, marked as the intermediate), one line of point of interest and style, and a label saying how it was made. A delivery has this format:
 
 ```text
 you:  (photo of a street running down to the harbour)  fix
@@ -76,7 +76,7 @@ it:   intermediate: G draft (.jpg link)
       G direct + detail restore + reframe
 ```
 
-With two or more photos in one message, it first checks how many photos it received, and at the end checks that each one was delivered; if one was not, it says so.
+On the main route (tier T1), with two or more photos in one message, it first checks how many photos it received, and at the end checks that each one was delivered; if one was not, it says so.
 
 <details>
 <summary>Show the engine example (developers)</summary>
@@ -133,13 +133,13 @@ Protect       : 1 shop sign · 2 street sign · 3 taxi · 4 people on the crossi
 Composition   : trim the clutter on the left edge so the street leads to the sea; keep at least 75%
 ```
 
-**3 · The G draft**　Your agent's image model (G) edits the photo once from the brief. The agent compares the draft with your original for four hard flaws: fake light or halos (or simply worse than the original), large broken areas, smeared painterly patches, and invented or rendered-looking detail. If it finds one, or G returns a collage, it draws a second draft — never more than two.
+**3 · The G draft**　Your agent's image model (G) edits the photo once from the brief. The agent compares the draft with your original for four hard flaws: fake light or halos (or simply worse than the original), large broken areas, smeared painterly patches, and invented or rendered-looking detail. If it finds one, or G returns a collage, it draws a second draft — never more than two. Very dark photos and photos whose protected areas cover over 40% of the frame skip the second draft: after the first one, the code sends them straight to the original-pixels route in step 4.
 
-**4 · One command**　The project's own tools (N) align the draft, paste the protected details back from your original's pixels, trim edges G didn't paint, crop, and protect the highlights. For very dark photos, or when the protected areas are large, **every pixel comes from your original** and only G's light and colour are taken. Report-only checks (redrawn texture, invented detail in dark areas, halos or a glowing sky) send the agent back to look at that spot before delivering.
+**4 · One command**　A scene-match check first makes sure the draft still matches your photo. Then the project's own tools (N) align the draft, paste the protected details back from your original's pixels, trim edges G didn't paint, crop, and protect the highlights. For very dark photos, or protected areas over 40% of the frame, **every pixel comes from your original** and only G's light and colour are taken; the code decides this after the first draft. If G direct fails outright, it also tries that route first, and only then a deterministic quick N edit. Report-only checks (redrawn texture, invented detail in dark areas, halos or a glowing sky) send the agent back to look at that spot before delivering.
 
-**5 · One photo**　You get a .jpg link that saves straight to your iPhone's Photos (the G draft too, marked as the intermediate), one line `point | style`, and a label saying how it was made.
+**5 · One photo**　You get the finished photo as a .jpg link (on iPhone: tap it to save it to Files, then **Share → Save Image** puts it in Photos), the G draft too when G was used, marked as the intermediate, one line `point | style`, and a label saying how it was made.
 
-Not good enough? It handles it on its own — a second G draft, then original pixels + G's light and colour, then a pure-tool edit — and always hands you one photo, **without stopping to ask you**.
+Not good enough? It handles it on its own, **without stopping to ask you**: a second G draft, the original-pixels route, then a pure-tool edit. If even that fails, it says so plainly instead of handing you a bad photo.
 
 
 ---
@@ -161,7 +161,7 @@ There are **two separate ways** to use Photographic Studio. They are different d
 
 | | Option 1 · Skill | Option 2 · Engine |
 |---|---|---|
-| What you download | the `photographic-studio/` folder | the whole repository (the `engine/` folder plus the skill's tools) |
+| What you download | the `photographic-studio/` folder | the whole repository (the `engine/` folder plus `legacy/v1.4/optional/`, the archived tools it uses by default) |
 | Who it is for | anyone with an LLM agent with image generation | developers; the future app's back end |
 | API key | **not needed** | **needed** — your own OpenAI or Gemini key |
 | Who pays for the AI | your agent subscription, as usual | you, per use, on your own API account |
@@ -172,7 +172,7 @@ The skill package has no place for an API key and does not contain the engine. T
 
 ### Option 1 · Skill (no API key)
 
-**What you need**: an **LLM agent with image generation** — it can look at a photo and edit it with its own image model. For the full result it should also be able to run Python; see *Capability tiers* below for what happens when it can't.
+**What you need**: ideally an **LLM agent with image generation** — it can look at a photo and edit it with its own image model — that can also run Python (tier T1, the full result). With Python only, it still edits the photo without AI (T2); see *Capability tiers* below.
 
 **Steps**
 
@@ -262,7 +262,7 @@ It looks at what the host can do first, then decides how to work:
 
 | Tier | Host can… | How the photo is made |
 |:--:|---|---|
-| **T1** | edit images with a model **and** run Python | G direct + detail restore, or original pixels + G light &amp; colour |
+| **T1** | edit images with a model **and** run Python | G direct + detail restore, or original pixels + G light &amp; colour; quick N direct if no G draft is usable |
 | **T2** | run Python only | quick N direct (deterministic, no AI) |
 | **T3** | edit images with a model only | the model's edit, labelled "no deterministic checks" |
 | **T4** | neither | says in one line that it can't edit photos here |
@@ -299,7 +299,7 @@ It looks at what the host can do first, then decides how to work:
   <img src="docs/images/architecture.svg" alt="Two entry points — the skill (in an LLM agent with image generation) and the engine — with their deterministic tools" width="100%">
 </p>
 
-Two ways in. The skill runs the current route (v1.6.5) with the tools in `photographic-studio/optional/`. The engine still runs the earlier v1.4 route, from the archived copy in `legacy/v1.4/optional/`; it has not been moved to the v1.6 route yet. The tests run on every commit and cover both.
+Two ways in. The skill runs the current route (v1.6.5) with the tools in `photographic-studio/optional/`. The engine still runs the earlier v1.4 route, from the archived copy in `legacy/v1.4/optional/` (its default tools path, `DEFAULT_TOOLS` in `engine/studio_engine/config.py`); it has not been moved to the v1.6 route yet. Both test sets (with and without OpenCV) run on every pull-request update and every push to `main`, and cover both.
 
 | | Skill in an LLM agent with image generation (`photographic-studio/`) | Engine (`engine/`) |
 |---|---|---|
@@ -326,7 +326,8 @@ photographic-studio/          ← the skill itself (install this folder)
 │   ├── keep_regions.py       ← pastes protected details back from the original
 │   ├── keep_preview.py       ← draws the protected boxes for checking
 │   ├── reframe.py            ← crop, straighten, perspective
-│   ├── sentinel.py · physics_check.py · check_g_output.py   ← report-only checks
+│   ├── check_g_output.py     ← scene-match check: blocks a draft that no longer matches the photo
+│   ├── sentinel.py · physics_check.py   ← report-only checks (the agent looks again)
 │   ├── batch_check.py        ← photo count and delivery check for batches
 │   └── to_jpeg.py            ← .jpg links that save to iPhone Photos
 └── SHA256SUMS.txt
@@ -336,7 +337,7 @@ engine/                       ← the pipeline as code (prototype)
 ├── service/app.py            ← HTTP API for the future app
 └── config.example.toml       ← models and keys (copy to config.toml)
 tools/blindtest/              ← blind-test regression tool (the photos stay private)
-tests/                        ← tests + real photo fixtures (GitHub Actions on every commit)
+tests/                        ← tests + real photo fixtures (GitHub Actions on every PR update and push to main)
 docs/images/                  ← illustrations for this page
 docs/gallery/                 ← the before/after examples on this page
 docs/experiments/             ← experiment records
