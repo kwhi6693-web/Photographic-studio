@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="300" viewBox="0 0 1280 300">
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="324" viewBox="0 0 1280 324">
   <defs>
     <linearGradient id="card" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0" stop-color="#1b2130"/>
@@ -8,7 +8,7 @@
       <path d="M0,0 L10,5 L0,10 z" fill="#c8963e"/>
     </marker>
   </defs>
-  <rect width="1280" height="300" rx="18" fill="#0d1017"/>
+  <rect width="1280" height="324" rx="18" fill="#0d1017"/>
   <g font-family="'PingFang SC','Noto Sans CJK TC','Microsoft YaHei',sans-serif">
     <!-- cards: x positions 30, 280, 530, 780, 1030 ; width 220 -->
     <g>
@@ -52,6 +52,7 @@
       <line x1="752" y1="150" x2="776" y2="150"/>
       <line x1="1002" y1="150" x2="1026" y2="150"/>
     </g>
-    <text x="640" y="280" text-anchor="middle" font-size="14" fill="#6f7a90">原片極暗或保護區很大：先試原片畫素 + G 光色。拼圖或構圖變了：補抽第 2 張。G 直出失敗：該路線 → N 直出；都不行會如實說明</text>
+    <text x="640" y="278" text-anchor="middle" font-size="14" fill="#6f7a90">原片極暗或保護區超過 40%：第 1 張 G 稿先試原片畫素 + G 光色——成功即出片，不成功繼續檢查。</text>
+    <text x="640" y="302" text-anchor="middle" font-size="14" fill="#6f7a90">G 稿是拼圖、構圖變了或對不齊（REDRAW_G）：補抽第 2 張。G 直出失敗：該路線 → N 直出；都不行會如實說明。</text>
   </g>
 </svg>

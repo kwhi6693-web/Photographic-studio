@@ -76,7 +76,7 @@ it:   intermediate: G draft (.jpg link)
       G direct + detail restore + reframe
 ```
 
-With two or more photos in one message, it first checks how many photos it received, and at the end checks that each one was delivered; if one was not, it says so. In agents that can do less, the output differs (for example T3 delivers the agent's own G draft); see *Capability tiers*.
+On the main route (T1), with two or more photos in one message, it first checks how many photos it received, and at the end checks that each one was delivered; if one was not, it says so. In agents that can do less, the output differs (for example T3 delivers the agent's own G draft); see *Capability tiers*.
 
 <details>
 <summary>Show the engine example (developers)</summary>
@@ -139,7 +139,7 @@ Composition   : trim the clutter on the left edge so the street leads to the sea
 
 - **Very dark photo, or protected areas over 40% of the frame** (decided on the first draft): it first tries the original-pixels route — **every pixel comes from your original**, only G's light and colour are taken. If that works, the photo is done; if not, it carries on as below.
 - **Normal case**: it aligns the draft and, separately, checks that the raw draft still shows the same scene as your original. Then it pastes the protected details back from your original's pixels, trims edges G didn't paint, crops, and protects the highlights.
-- **First draft is a collage, a different framing, or can't be aligned**: the receipt asks for a second draft, and the agent draws one.
+- **First draft is a collage, a different framing, or can't be aligned** (`REDRAW_G` in the receipt): the agent draws a second draft.
 - **G direct fails outright** (on the second draft, or any other hard failure): it tries the original-pixels route, and if that can't be done either, a deterministic quick N edit.
 
 Report-only checks (redrawn texture, invented detail in dark areas, halos or a glowing sky) send the agent back to look at that spot before delivering.
@@ -278,7 +278,7 @@ It looks at what the host can do first, then decides how to work:
 
 ## ❓ Questions first-time users ask
 
-**Does it cost anything?** The skill is free (MIT). It runs on your agent, so you need whatever plan your agent requires for image editing. The engine uses your own API key; you pay your provider per use.
+**Does it cost anything?** The skill is free (MIT). It runs on your agent. For the tiers that use your agent's image model (T1, T3) you need whatever plan your agent requires for image editing; with Python only (T2) you don't — see *Capability tiers*. The engine uses your own API key; you pay your provider per use.
 
 **Do I need an API key?** Not for the skill. Only for the engine.
 
