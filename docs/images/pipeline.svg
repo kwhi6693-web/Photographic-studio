@@ -52,7 +52,7 @@
       <line x1="752" y1="150" x2="776" y2="150"/>
       <line x1="1002" y1="150" x2="1026" y2="150"/>
     </g>
-    <text x="640" y="278" text-anchor="middle" font-size="14" fill="#6f7a90">Very dark photo, or protected areas over 40%: first tries your pixels + G&#39;s light &amp; colour — done if it works, otherwise on to the checks.</text>
+    <text x="640" y="278" text-anchor="middle" font-size="14" fill="#6f7a90">On the first G draft, if the photo is very dark or protected areas cover over 40%: original pixels + G&#39;s light &amp; colour first — done if it works, else on to the checks.</text>
     <text x="640" y="302" text-anchor="middle" font-size="14" fill="#6f7a90">Draft is a collage, re-framed or can&#39;t be aligned (REDRAW_G): a 2nd draft. G direct fails: that route, then a pure-tool edit; else it says so.</text>
   </g>
 </svg>
