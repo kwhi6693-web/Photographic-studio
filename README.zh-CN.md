@@ -48,24 +48,17 @@ Photographic Studio 介于两者之间：**一句话，一张成片**。它先�
 
 ## 🎞️ 前后对比
 
-> 左为原片，右为成片。照片都是作者自己拍的。这是 v1.2.6 验收时同一批跑出的八张（2026-11-20），按交付原样展示，没有二次修图，也没有从多次结果里挑。
+> 左为原片，右为 Photographic Studio 成片。照片都是作者自己拍的。
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/gallery/01_sunny_garden_before_after.jpg" alt="晴日园林水池"><br><sub><b>晴日园林水池</b> · 收紧水面框景，树下的光和层次更分明</sub></td>
-    <td width="50%"><img src="docs/gallery/02_rainy_pavilion_bridge_before_after.jpg" alt="雨中亭桥"><br><sub><b>雨中亭桥</b> · 裁出以桥为主角，保住阴雨的柔光，绿色更鲜活</sub></td>
+    <td><img src="docs/gallery/01_night_skyline_before_after.jpg" alt="黄昏城市天际线"><br><sub><b>黄昏城市天际线</b> · 灰闷的天空变成干净的深蓝，亮灯的楼群更突出</sub></td>
   </tr>
   <tr>
-    <td><img src="docs/gallery/03_rainy_koi_pond_before_after.jpg" alt="雨中锦鲤池"><br><sub><b>雨中锦鲤池</b> · 轻手修：鱼和涟漪更清楚一点，雨天的气氛不动</sub></td>
-    <td><img src="docs/gallery/04_waterside_pavilion_before_after.jpg" alt="水榭与荷塘"><br><sub><b>水榭与荷塘</b> · 更通透，天更蓝，人物与雕花原样保留</sub></td>
+    <td><img src="docs/gallery/02_sea_pier_before_after.jpg" alt="海湾与栈桥"><br><sub><b>海湾与栈桥</b> · 海和天更蓝更深，树荫下的浪花更清楚</sub></td>
   </tr>
   <tr>
-    <td><img src="docs/gallery/05_night_tower_before_after.jpg" alt="夜色中的塔"><br><sub><b>夜色中的塔</b> · 重新取景突出塔和长倒影，黑色夜空里不添一点假光</sub></td>
-    <td><img src="docs/gallery/07_night_street_signs_before_after.jpg" alt="夜晚招牌街"><br><sub><b>夜晚招牌街</b> · 每块招牌、每位行人都按原样保留，只做轻微提升</sub></td>
-  </tr>
-  <tr>
-    <td><img src="docs/gallery/06_backlit_canal_before_after.jpg" alt="逆光运河"><br><sub><b>逆光运河</b> · 云有了体积，天边的暖光透出来</sub></td>
-    <td><img src="docs/gallery/08_sea_bay_pier_before_after.jpg" alt="海湾与栈桥"><br><sub><b>海湾与栈桥</b> · 海更蓝更深，浪花更清楚，画面更开阔</sub></td>
+    <td><img src="docs/gallery/03_harbour_street_before_after.jpg" alt="通往海港的街道"><br><sub><b>通往海港的街道</b> · 远处大桥和码头去掉灰雾，路面洒上暖阳，画面略收紧</sub></td>
   </tr>
 </table>
 

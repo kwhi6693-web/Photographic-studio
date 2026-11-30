@@ -48,24 +48,17 @@ Photographic Studio sits in between: **one word, one finished photo**. It reads 
 
 ## 🎞️ Before &amp; after
 
-> Left: original. Right: finished. All photos were taken by the author. These are the eight photos of the v1.2.6 acceptance run (2026-11-20), one batch, delivered as they came out — none retouched or picked from several tries.
+> Left: original. Right: finished by Photographic Studio. All photos were taken by the author.
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/gallery/01_sunny_garden_before_after.jpg" alt="Sunny garden pond"><br><sub><b>Sunny garden pond</b> · tighter frame around the water; depth and light under the trees</sub></td>
-    <td width="50%"><img src="docs/gallery/02_rainy_pavilion_bridge_before_after.jpg" alt="Rainy-day pavilion bridge"><br><sub><b>Rainy-day pavilion bridge</b> · cropped so the bridge leads; soft rain light kept, greens come alive</sub></td>
+    <td><img src="docs/gallery/01_night_skyline_before_after.jpg" alt="City skyline at dusk"><br><sub><b>City skyline at dusk</b> · the dull grey sky turns a clean deep blue and the lit towers stand out</sub></td>
   </tr>
   <tr>
-    <td><img src="docs/gallery/03_rainy_koi_pond_before_after.jpg" alt="Koi pond in the rain"><br><sub><b>Koi pond in the rain</b> · a light touch: fish and ripples a little clearer, the rainy mood untouched</sub></td>
-    <td><img src="docs/gallery/04_waterside_pavilion_before_after.jpg" alt="Waterside pavilion and lotus"><br><sub><b>Waterside pavilion and lotus</b> · clearer air, bluer sky, people and carving left exactly as they were</sub></td>
+    <td><img src="docs/gallery/02_sea_pier_before_after.jpg" alt="Island bay and pier"><br><sub><b>Island bay and pier</b> · deeper sea and sky, crisper surf under the framing tree</sub></td>
   </tr>
   <tr>
-    <td><img src="docs/gallery/05_night_tower_before_after.jpg" alt="Tower at night"><br><sub><b>Tower at night</b> · re-framed for the tower and its long reflection; no light invented in the black sky</sub></td>
-    <td><img src="docs/gallery/07_night_street_signs_before_after.jpg" alt="Night street with signs"><br><sub><b>Night street with signs</b> · every sign and every passer-by kept as shot; a gentle lift only</sub></td>
-  </tr>
-  <tr>
-    <td><img src="docs/gallery/06_backlit_canal_before_after.jpg" alt="Backlit canal"><br><sub><b>Backlit canal</b> · the clouds gain volume and the horizon its warm light</sub></td>
-    <td><img src="docs/gallery/08_sea_bay_pier_before_after.jpg" alt="Sea bay and pier"><br><sub><b>Sea bay and pier</b> · deeper sea, crisper surf, a more open frame</sub></td>
+    <td><img src="docs/gallery/03_harbour_street_before_after.jpg" alt="Street down to the harbour"><br><sub><b>Street down to the harbour</b> · haze lifted from the bridge and port, warm sun on the road, a slightly tighter frame</sub></td>
   </tr>
 </table>
 
