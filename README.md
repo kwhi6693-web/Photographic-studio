@@ -48,7 +48,7 @@ Photographic Studio sits in between: **one word, one finished photo**. It reads 
 
 ## 🎞️ Before &amp; after
 
-> Left: original. Right: finished by Photographic Studio. All photos were taken by the author.
+> Left: original. Right: finished with the current version, v1.6.5. All photos were taken by the author.
 
 <table>
   <tr>
@@ -66,21 +66,17 @@ Photographic Studio sits in between: **one word, one finished photo**. It reads 
 
 ## 🔁 Input &amp; output
 
-**In a chat (the skill)** — input: one photo and one word. Output: one finished photo, one line of point of interest and style, and a label saying how it was made. Two real deliveries from the test runs:
+**In a chat (the skill)** — input: one or more photos and one word. Output, for each photo: the finished photo as a .jpg link (plus the G draft it used, marked as the intermediate), one line of point of interest and style, and a label saying how it was made. A delivery has this format:
 
 ```text
-you:  (photo of a vine under a skylight)  修
-it:   (finished photo)
-      Point: a dead vine casts crossing shadows under a geometric skylight | Style: quiet modern interior, vine shadows in dialogue with the architecture
-      original pixels + G light & colour → N refine
+you:  (photo of a street running down to the harbour)  fix
+it:   intermediate: G draft (.jpg link)
+      finished photo (.jpg link)
+      Point: a narrow street opening onto the harbour | Style: bright city documentary
+      G direct + detail restore + reframe
 ```
 
-```text
-you:  (photo of red maples against a grey garden wall)  修
-it:   (finished photo)
-      Point: red maples and tile shadows on an old wall in clear weather | Style: crisp garden architecture, grey brick behind red leaves
-      N direct          ← the image model darkened the sky twice, both drafts were rejected, so only deterministic grading was used
-```
+With two or more photos in one message, it first checks how many photos it received, and at the end checks that each one was delivered; if one was not, it says so.
 
 <details>
 <summary>Show the engine example (developers)</summary>
@@ -105,53 +101,46 @@ steps: measure 1.3 s · brief · G · finish 26.0 s · settle 33.4 s · n_trim 0
 |---|---|
 | **Skill** | the `photographic-studio/` folder: instructions plus tools that an AI agent follows |
 | **Agent / host** | the AI app you chat with. It must be an **LLM agent with image generation**: it can look at a photo and edit it with its own image model |
-| **G** | the image model of your agent (or of an API). It makes a draft; **only its light and colour are used** |
+| **G** | the image model of your agent (or of an API). It makes a draft from the brief; usually that draft is delivered after alignment, with protected details pasted back from your original. For very dark photos only its light and colour are used |
 | **N** | this project's own tools: fixed rules, no AI; they align the draft, paste back protected details, crop and protect highlights — and make the photo on their own when no G draft is usable |
-| **Director's brief** | what the agent writes after reading the photo: the point of interest (a story is one kind; also geometry, light, colour, texture, mood, space, minimalism), diagnoses, subject, tone, colour, what must not change, crop |
+| **Director's brief** | what the agent writes after reading the photo: point of interest and style, subject, 2–4 light-and-colour moves (the first is always the key light), protected areas, crop |
 | **Label** | how a photo was made (v1.6.5): `G direct + detail restore` (default) · `original pixels + G light & colour` (very dark photos, large protected areas, or when G direct fails) · `N direct` (no usable G draft) · `+ reframe` when cropped |
-| **Receipt** | the record of one photo: brief, prompt, parameters, check results. Hidden unless you say `show receipt` |
+| **Receipt** | the record of one photo: protected areas, check results, which G draft was used. Two lines by default; the full record when you say `show receipt` |
 | **Capability tiers** | what the skill does when your agent can't edit images or run Python (T1–T4, below) |
 | **Engine** | the same pipeline as a Python program, using model APIs with your own key (developers) |
 | **Replay** | an engine test mode that answers from recorded real runs instead of calling a paid model |
-| **Route** | which step of the automatic retry ladder produced the photo, e.g. `default`, `museum_strength` (stronger subject for museum pieces), `n_direct` |
+| **Route** | (engine) which step of the automatic retry ladder produced the photo, e.g. `default`, `museum_strength` (stronger subject for museum pieces), `n_direct` |
 
 ---
 
 ## 🎬 How it edits a photo
 
-> **v1.6.5 note:** the steps below describe the v1.2.6 design. Since then the delivery route has changed: most photos are delivered as **G direct + detail restore** (the text, signs, people and exhibits you see are pasted back from your original); very dark photos, or photos whose protected areas cover over 40% of the frame, use **original pixels + G light & colour**. The step-4 refine-and-harmonize pass belongs to the old v1.4 route, now archived in `legacy/v1.4/`. See [Changes](#-changes).
-
 <p align="center">
-  <img src="docs/images/pipeline.svg" alt="Read → Director's brief → Light & colour → Refine & check → One photo" width="100%">
+  <img src="docs/images/pipeline.svg" alt="Read → Director's brief → G draft → Check &amp; finish → One photo" width="100%">
 </p>
 
-**1 · Read the photo**　First it answers *why is this photo worth looking at?* — its point of interest (a story is only one kind; also geometry, light, colour, texture, mood, space, minimalism), subject, mood, style. Then: where the light comes from, how the colours work, how space is layered.
+**1 · Read the photo**　First it answers *why is this photo worth looking at?* — its point of interest (a story is only one kind; also geometry, light, colour, texture, mood), the subject, the one biggest problem to fix, and the mood that must stay.
 
-**2 · Write a director's brief**　First the goal: 2–3 **improvement moves** that make this photo visibly better, each on one area (the sky, the subject, the water…). Then the defects and what must not change, for example:
+**2 · Write a director's brief**　One line of point and style, the subject, and 2–4 **moves that only touch light and colour**. The first is always the key light: gather the light already in the photo on the subject, and keep the corners and shadows as dark as they were. Then the protected areas (all text and signs, people seen clearly, exhibits), each boxed and checked on a preview, and a crop decision with its reason. A brief has this format:
 
 ```text
-Point | style : a dark showcase; cobalt glaze and gold catch the exhibit light | low-key museum still life
-Moves         : A lift the lit volume of the vase · B richer cobalt and gold on the vase only · C a touch more local contrast on the relief
-Subject       : the cobalt vase — amplify the lit volume and the gold relief; keep the background dark
-Tone          : keep the blacks, ease the highlights, open the subject's midtones, more local contrast
-Colour        : cobalt and warm gold lead; richer glaze and gilding; calm the plinth's colour cast
-Do not touch  : shape, patterns, finial, label, the real reflections in the glass
-Composition   : keep — the line drawing, the vase and the reflection tell the exhibition together
+Point | style : a narrow street opening onto the harbour | bright city documentary
+Subject       : the sunlit crossing and the sea beyond
+Moves         : A let the existing side light gather on the crossing, the corners falling into shade
+                B clearer air over the bridge and the port, the sky deepening from the top
+                C warm sunlit road, cooler shade
+Protect       : 1 shop sign · 2 street sign · 3 taxi · 4 people on the crossing
+Composition   : trim the clutter on the left edge so the street leads to the sea; keep at least 75%
 ```
 
-**3 · Use AI's draft, protect what matters**　Your agent's image model (G) makes a version. Usually that version is delivered after it is aligned and the text, signs, people and exhibits are pasted back from your original's pixels. For very dark photos, or when protected areas are large, **only its light and colour are taken** and every pixel comes from your original.
+**3 · The G draft**　Your agent's image model (G) edits the photo once from the brief. The agent compares the draft with your original for four hard flaws: fake light or halos (or simply worse than the original), large broken areas, smeared painterly patches, and invented or rendered-looking detail. If it finds one, or G returns a collage, it draws a second draft — never more than two.
 
-**4 · Refine and check**　The project's deterministic tools (N) finish the brief, then the image has to pass three gates:
+**4 · One command**　The project's own tools (N) align the draft, paste the protected details back from your original's pixels, trim edges G didn't paint, crop, and protect the highlights. For very dark photos, or when the protected areas are large, **every pixel comes from your original** and only G's light and colour are taken. Report-only checks (redrawn texture, invented detail in dark areas, halos or a glowing sky) send the agent back to look at that spot before delivering.
 
-- **Physics** — brightening only lands where light already falls; no invented halos around an exhibit, no real highlights or glaze sheen wiped away; tonal order, sky gradients and reflections all have to make sense.
-- **Improvement** — every move has to be visible in its own area; one that is not is strengthened (a little at a time, only while the physics still holds). A move that would leave a ring of light in the sky is kept to the buildings and objects.
-- **Strength** — visibly better, never overdone; museum pieces are judged on the subject itself.
+**5 · One photo**　You get a .jpg link that saves straight to your iPhone's Photos (the G draft too, marked as the intermediate), one line `point | style`, and a label saying how it was made.
 
-**Last, on the very file you receive**, one harmonizing pass in a fixed order — light, then depth, then colour: light the physics check finds wrong is repaired only where it is wrong (G is not thrown away); blacks, light-and-shade separation and fine contrast never end up flatter than the original; white walls and grey stone keep their own colour, sunlight stays warmer than shade, and no patch jumps out more saturated than its surroundings.
+Not good enough? It handles it on its own — a second G draft, then original pixels + G's light and colour, then a pure-tool edit — and always hands you one photo, **without stopping to ask you**.
 
-Not good enough? It quietly retries a safer step on its own until a result passes — **it never stops to ask you**.
-
-**5 · One photo**　You get exactly one image, with a single line: `point | style`.
 
 ---
 
@@ -249,11 +238,10 @@ Tested so far on image2.6 (phone and web apps); agents that support `SKILL.md` c
 
 | You say | It does |
 |---|---|
-| `fix` · `修` | read → brief → edit → check → one finished photo |
-| `fine-tune` · `精修` | explores several directions and keeps the best (slower) |
+| `fix` · `修` | read → brief → G draft → one command → one finished photo |
+| `non-generative` · `非生成式` · `严格保真` | no G: automatic white balance, dehaze, levels and contrast, then crop and highlight protection (`N direct`) |
 | `too warm` · `a bit clearer` | rewrites this photo's brief and redoes it (not stored as a taste for other photos) |
-| `show receipt` · `看回执` | brief, prompt, parameters, check results |
-| `show flag log` · `看标记表` | a running log of flags across photos |
+| `show receipt` · `看回执` | protected areas, the four-flaw check, which G draft was used; the full record if you ask |
 
 ### On the command line (the engine)
 
@@ -274,10 +262,10 @@ It looks at what the host can do first, then decides how to work:
 
 | Tier | Host can… | How the photo is made |
 |:--:|---|---|
-| **T1** | edit images with a model **and** run Python | G direct + detail restore, or original pixels + AI light &amp; colour |
-| **T2** | run Python only | deterministic grading |
-| **T3** | edit images with a model only | the model's edit, honestly labelled |
-| **T4** | neither | a reading of the photo and editing advice |
+| **T1** | edit images with a model **and** run Python | G direct + detail restore, or original pixels + G light &amp; colour |
+| **T2** | run Python only | quick N direct (deterministic, no AI) |
+| **T3** | edit images with a model only | the model's edit, labelled "no deterministic checks" |
+| **T4** | neither | says in one line that it can't edit photos here |
 
 ---
 
@@ -291,9 +279,9 @@ It looks at what the host can do first, then decides how to work:
 
 **How do I save the photos to my iPhone?** In the iPhone app it was tested in: long-press the G intermediate to save it to Photos. The finished photo comes as a .jpg link — tapping it saves it to Files; open it in Files, then **Share → Save Image** to put it in Photos.
 
-**How long does one photo take?** In the agent app, measured: about 3–4 minutes per photo, one after another for a batch. The engine's target is 2 minutes or less per photo.
+**How long does one photo take?** Mostly as long as your agent's image model takes to make one draft; the project's own tools run in seconds. The engine's target is 2 minutes or less per photo.
 
-**Can I send several photos at once?** Yes. It edits them one by one and delivers one finished photo each.
+**Can I send several photos at once?** Yes. It counts them first, edits them one by one, delivers one finished photo each, and checks at the end that none was missed.
 
 **Will it retouch portraits?** No. People as the main subject are out of scope.
 
@@ -308,16 +296,17 @@ It looks at what the host can do first, then decides how to work:
 ## 🏗️ Architecture
 
 <p align="center">
-  <img src="docs/images/architecture.svg" alt="Two entry points — the skill (in an LLM agent with image generation) and the engine — share one set of deterministic tools" width="100%">
+  <img src="docs/images/architecture.svg" alt="Two entry points — the skill (in an LLM agent with image generation) and the engine — with their deterministic tools" width="100%">
 </p>
 
-Two ways in, **one set of rules**. Both call the same deterministic tools in `photographic-studio/optional/`, so every improvement reaches both, and the tests cover both.
+Two ways in. The skill runs the current route (v1.6.5) with the tools in `photographic-studio/optional/`. The engine still runs the earlier v1.4 route, from the archived copy in `legacy/v1.4/optional/`; it has not been moved to the v1.6 route yet. The tests run on every commit and cover both.
 
 | | Skill in an LLM agent with image generation (`photographic-studio/`) | Engine (`engine/`) |
 |---|---|---|
 | Status | in daily use | prototype, waiting for an API key |
+| Route | v1.6.5: G direct + detail restore, or original pixels + G light &amp; colour | the archived v1.4 route (`legacy/v1.4/`) |
 | Who runs the steps | the agent, reading `SKILL.md` | code |
-| G (light & colour model) | the host's built-in image tool | an image-editing API (OpenAI / Gemini, set in `config.toml`) |
+| G (image model) | the host's built-in image tool | an image-editing API (OpenAI / Gemini, set in `config.toml`) |
 | Good for | editing photos today | batch evaluation, full-resolution output, the future app's back end |
 | Target time | — | ≤ 2 minutes per photo |
 
@@ -328,24 +317,29 @@ API keys are left empty on purpose: set `OPENAI_API_KEY` / `GEMINI_API_KEY` or f
 ```text
 photographic-studio/          ← the skill itself (install this folder)
 ├── SKILL.md                  ← entry point and instructions
-├── references/               ← principles, reading & prescriptions, genres, brief, physics, strength, delivery…
-│   └── genres/               ← architecture · street · landscape · garden · night · interior · still life & museum
-├── optional/                 ← tools (numpy · Pillow · OpenCV)
-│   ├── finish.py             ← one-step edit with an automatic retry ladder
-│   ├── look_transfer.py      ← original pixels + AI light & colour
-│   ├── grade.py              ← grading by the director's brief
-│   ├── settle.py             ← trims only what is over a limit; the photo's own parameters stand
-│   ├── full_res.py           ← carries an edit back to full resolution
-│   ├── physics_check.py      ← natural-light physics check
-│   ├── intensity_check.py    ← strength check
-│   └── harmonize.py          ← last step: light, depth, colour
+├── references/               ← reading, story & style, physics, reframe rules, delivery, capability tiers
+│   └── genres/               ← one page per genre: architecture · street · landscape · garden · night · interior · still life
+├── optional/                 ← tools (numpy · Pillow · OpenCV, with a no-OpenCV fallback)
+│   ├── pipeline.py           ← one command after the G draft: align, restore, crop, protect highlights, receipt
+│   ├── look_route.py         ← original pixels + G light & colour
+│   ├── quick_n.py            ← deterministic edit when there is no usable G draft
+│   ├── keep_regions.py       ← pastes protected details back from the original
+│   ├── keep_preview.py       ← draws the protected boxes for checking
+│   ├── reframe.py            ← crop, straighten, perspective
+│   ├── sentinel.py · physics_check.py · check_g_output.py   ← report-only checks
+│   ├── batch_check.py        ← photo count and delivery check for batches
+│   └── to_jpeg.py            ← .jpg links that save to iPhone Photos
 └── SHA256SUMS.txt
+legacy/v1.4/                  ← the archived v1.4 route (used by the engine)
 engine/                       ← the pipeline as code (prototype)
 ├── studio_engine/            ← pipeline · model providers · evaluation · CLI
 ├── service/app.py            ← HTTP API for the future app
 └── config.example.toml       ← models and keys (copy to config.toml)
+tools/blindtest/              ← blind-test regression tool (the photos stay private)
 tests/                        ← tests + real photo fixtures (GitHub Actions on every commit)
 docs/images/                  ← illustrations for this page
+docs/gallery/                 ← the before/after examples on this page
+docs/experiments/             ← experiment records
 docs/history/                 ← early before/after examples, taste notes and the v0.x changelog (not shipped in the skill)
 README.md · README.zh-CN.md · README.zh-TW.md
 LICENSE                       ← MIT
