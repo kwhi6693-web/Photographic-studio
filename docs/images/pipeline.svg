@@ -52,6 +52,6 @@
       <line x1="752" y1="150" x2="776" y2="150"/>
       <line x1="1002" y1="150" x2="1026" y2="150"/>
     </g>
-    <text x="640" y="280" text-anchor="middle" font-size="14" fill="#6f7a90">Very dark or heavily protected: your pixels + G&#39;s light &amp; colour. G fails: 2nd draft → that route → pure-tool edit; if all fail, it tells you.</text>
+    <text x="640" y="280" text-anchor="middle" font-size="14" fill="#6f7a90">Very dark / heavily protected: tries your pixels + G&#39;s light &amp; colour first. Misframed draft: a 2nd draft. G fails: that route → pure-tool edit; else it says so.</text>
   </g>
 </svg>

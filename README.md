@@ -28,7 +28,7 @@
 ## ⚡ Start in 30 seconds
 
 1. Download the [`photographic-studio/`](photographic-studio) folder.
-2. In an LLM agent with image generation (one that can see photos and edit them with its own image model), install it — or zip it and attach it to a new chat.
+2. Install it in your AI agent — or zip it and attach it to a new chat. Best is an LLM agent with image generation (it can see photos and edit them with its own image model) that can also run Python; what it does in agents that can do less is under *Capability tiers*.
 3. Send a photo and say **fix**. You get one finished photo back. No settings, no API key.
 
 Everything below explains what it does, how, and the second, developer-only way to run it.
@@ -66,7 +66,7 @@ Photographic Studio sits in between: **one word, one finished photo**. It reads 
 
 ## 🔁 Input &amp; output
 
-**In a chat (the skill)** — input: one or more photos and one word. Output, for each photo: the finished photo as a .jpg link (plus, when G was used, the G draft, marked as the intermediate), one line of point of interest and style, and a label saying how it was made. A delivery has this format:
+**In a chat (the skill)** — input: one or more photos and one word. Output on the main route (tier T1), for each photo: the finished photo as a .jpg link (plus, when G was used, the G draft, marked as the intermediate), one line of point of interest and style, and a label saying how it was made. A delivery has this format:
 
 ```text
 you:  (photo of a street running down to the harbour)  fix
@@ -76,7 +76,7 @@ it:   intermediate: G draft (.jpg link)
       G direct + detail restore + reframe
 ```
 
-On the main route (tier T1), with two or more photos in one message, it first checks how many photos it received, and at the end checks that each one was delivered; if one was not, it says so.
+With two or more photos in one message, it first checks how many photos it received, and at the end checks that each one was delivered; if one was not, it says so. In agents that can do less, the output differs (for example T3 delivers the agent's own G draft); see *Capability tiers*.
 
 <details>
 <summary>Show the engine example (developers)</summary>
@@ -100,7 +100,7 @@ steps: measure 1.3 s · brief · G · finish 26.0 s · settle 33.4 s · n_trim 0
 | Word | Meaning |
 |---|---|
 | **Skill** | the `photographic-studio/` folder: instructions plus tools that an AI agent follows |
-| **Agent / host** | the AI app you chat with. It must be an **LLM agent with image generation**: it can look at a photo and edit it with its own image model |
+| **Agent / host** | the AI app you chat with. Best is an **LLM agent with image generation** — it can look at a photo and edit it with its own image model — that can also run Python; with less, see *Capability tiers* |
 | **G** | the image model of your agent (or of an API). It makes a draft from the brief; usually that draft is delivered after alignment, with protected details pasted back from your original. For very dark photos only its light and colour are used |
 | **N** | this project's own tools: fixed rules, no AI; they align the draft, paste back protected details, crop and protect highlights — and make the photo on their own when no G draft is usable |
 | **Director's brief** | what the agent writes after reading the photo: point of interest and style, subject, 2–4 light-and-colour moves (the first is always the key light), protected areas, crop |
@@ -133,13 +133,20 @@ Protect       : 1 shop sign · 2 street sign · 3 taxi · 4 people on the crossi
 Composition   : trim the clutter on the left edge so the street leads to the sea; keep at least 75%
 ```
 
-**3 · The G draft**　Your agent's image model (G) edits the photo once from the brief. The agent compares the draft with your original for four hard flaws: fake light or halos (or simply worse than the original), large broken areas, smeared painterly patches, and invented or rendered-looking detail. If it finds one, or G returns a collage, it draws a second draft — never more than two. Very dark photos and photos whose protected areas cover over 40% of the frame skip the second draft: after the first one, the code sends them straight to the original-pixels route in step 4.
+**3 · The G draft**　Your agent's image model (G) edits the photo once from the brief. The agent compares the draft with your original for four hard flaws: fake light or halos (or simply worse than the original), large broken areas, smeared painterly patches, and invented or rendered-looking detail. If it sees one, it draws a second draft — never more than two.
 
-**4 · One command**　A scene-match check first makes sure the draft still matches your photo. Then the project's own tools (N) align the draft, paste the protected details back from your original's pixels, trim edges G didn't paint, crop, and protect the highlights. For very dark photos, or protected areas over 40% of the frame, **every pixel comes from your original** and only G's light and colour are taken; the code decides this after the first draft. If G direct fails outright, it also tries that route first, and only then a deterministic quick N edit. Report-only checks (redrawn texture, invented detail in dark areas, halos or a glowing sky) send the agent back to look at that spot before delivering.
+**4 · One command**　The project's own tools (N) take over. Which way the photo goes depends on what they find:
+
+- **Very dark photo, or protected areas over 40% of the frame** (decided on the first draft): it first tries the original-pixels route — **every pixel comes from your original**, only G's light and colour are taken. If that works, the photo is done; if not, it carries on as below.
+- **Normal case**: it aligns the draft and, separately, checks that the raw draft still shows the same scene as your original. Then it pastes the protected details back from your original's pixels, trims edges G didn't paint, crops, and protects the highlights.
+- **First draft is a collage, a different framing, or can't be aligned**: the receipt asks for a second draft, and the agent draws one.
+- **G direct fails outright** (on the second draft, or any other hard failure): it tries the original-pixels route, and if that can't be done either, a deterministic quick N edit.
+
+Report-only checks (redrawn texture, invented detail in dark areas, halos or a glowing sky) send the agent back to look at that spot before delivering.
 
 **5 · One photo**　You get the finished photo as a .jpg link (on iPhone: tap it to save it to Files, then **Share → Save Image** puts it in Photos), the G draft too when G was used, marked as the intermediate, one line `point | style`, and a label saying how it was made.
 
-Not good enough? It handles it on its own, **without stopping to ask you**: a second G draft, the original-pixels route, then a pure-tool edit. If even that fails, it says so plainly instead of handing you a bad photo.
+All of this happens **without stopping to ask you**. If nothing works, it says so plainly instead of handing you a bad photo.
 
 
 ---
@@ -281,7 +288,7 @@ It looks at what the host can do first, then decides how to work:
 
 **How long does one photo take?** Mostly as long as your agent's image model takes to make one draft; the project's own tools run in seconds. The engine's target is 2 minutes or less per photo.
 
-**Can I send several photos at once?** Yes. It counts them first, edits them one by one, delivers one finished photo each, and checks at the end that none was missed.
+**Can I send several photos at once?** Yes. It edits them one by one, one finished photo each. On the main route (T1) it also counts them first and checks at the end that none was missed; if one could not be delivered, it says so.
 
 **Will it retouch portraits?** No. People as the main subject are out of scope.
 
