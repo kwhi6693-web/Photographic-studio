@@ -12,6 +12,7 @@ dark detail). With two G drafts it uses the one whose own texture sentinel is lo
 Dark floor: look_transfer may deepen a hazy backlit frame a lot (03: median L* 7.2 -> 3.1, the lattice sank into
 black). The result's median L* is kept at no less than DARK_FLOOR of the original's by blending L* back towards the
 look result's own (deepened) value only as far as needed; colour stays G's.
+v1.6.6: night scenes and very dark originals use night transfer; crops must meet the quick N limits.
 Pure numpy + Pillow apart from look_transfer.py itself (OpenCV or the cvlite stand-in). About 5-12 s.
 """
 import tempfile
@@ -20,6 +21,7 @@ import numpy as np
 
 from ps_common import load_rgb, save_png, srgb_to_lab, lin_to_lab, lab_to_lin, to_linear, to_srgb
 from pipeline import reframe_args, tool
+from quick_n import MIN_AREA, MIN_LONG_SIDE
 
 DARK_MEDIAN, DARK_L, DARK_SHARE = 15.0, 20.0, 0.60
 KEEP_AREA_MAX = 0.40
@@ -91,7 +93,7 @@ def pick(source, drafts):
     return min(usable, key=lambda item: item[1]['texture_ratio'])[0], scores
 
 
-def run(source, drafts, params, output, reason):
+def run(source, drafts, params, output, reason, genre=None):
     steps = {'reason': reason, 'drafts': [Path(d).name for d in drafts]}
     chosen, scores = pick(source, drafts)
     steps['draft_scores'] = scores
@@ -99,11 +101,21 @@ def run(source, drafts, params, output, reason):
     with tempfile.TemporaryDirectory() as folder_name:
         folder = Path(folder_name)
         looked = folder / 'look.png'
-        report = tool('look_transfer.py', source, chosen, looked, folder / 'look.json')
+        try:
+            very_dark = triggers(source, [])['very_dark']
+        except OSError as error:
+            steps['verdict'] = f'FAILED: unreadable original: {error}'
+            return steps
+        night_args = ['--night'] if genre == 'night' or very_dark else []
+        why = 'very_dark' if very_dark else None
+        if genre == 'night':
+            why = 'both' if very_dark else 'genre=night'
+        report = tool('look_transfer.py', source, chosen, looked, folder / 'look.json', *night_args)
         steps['look_transfer'] = {'verdict': report.get('verdict'), 'flags': report.get('flags', [])}
         if not str(report.get('verdict', '')).startswith('DONE') or not looked.exists():
             steps['verdict'] = 'FAILED: ' + str(report.get('verdict'))
             return steps
+        steps['night_mode'] = {'on': bool(night_args), 'why': why}
         original = load_rgb(source)
         floored, steps['dark_floor'] = dark_floor(original, load_rgb(looked))
         current, source_grid = folder / 'floored.png', folder / 'source.png'
@@ -117,7 +129,13 @@ def run(source, drafts, params, output, reason):
             steps['reframe'] = {'verdict': 'REFRAMED' if ok else 'FAILED', 'args': geometry,
                                 'area_retained': frame.get('area_retained')}
             if ok:
-                current = framed
+                width, height = frame['output_size']
+                # reframe.py rounds the reported area to four decimals.
+                area = width * height / (original.shape[0] * original.shape[1])
+                if area < MIN_AREA or max(width, height) < MIN_LONG_SIDE:
+                    steps['reframe']['verdict'] = 'SKIPPED_TOO_TIGHT: delivered uncropped'
+                else:
+                    current = framed
         else:
             steps['reframe'] = {'verdict': 'NO_REFRAME'}
         trimmed = folder / 'trimmed.png'
