@@ -19,7 +19,7 @@
 
 ## 2. 给 G 的要求（写进提示词）
 
-在“摄影意图”之后加一句：`Follow real light physics: keep the existing light direction and time of day, shadows stay darker and cooler than sunlit areas, sky graded naturally, reflections dimmer than the objects, no added light sources, no halos. Do not add a spotlight or a glow around the subject; dark backgrounds stay as dark and clean as in the source.`（v0.3.6；第二句 v0.3.7 加，`g_prompt_template.md` 引用此句。）
+在“摄影意图”之后加一句：`Follow real light physics: keep the existing light direction and time of day, shadows stay darker and cooler than sunlit areas, sky graded naturally, reflections dimmer than the objects, no added light sources, no halos. Do not add a spotlight or a glow around the subject; dark backgrounds stay as dark and clean as in the source.`（v0.3.6；第二句 v0.3.7 加。SKILL.md 第 3 步的提示词已包含此句。）
 
 ## 3. 给 N 的要求（`grade.py` 参数怎么用）
 
@@ -49,8 +49,8 @@
 
 ## v1.2.9 重影 / 双边（`ghost_edges`）
 
-光的变化应当是平滑的，或沿着照片自己已有的边缘。若“成片减原片”的明暗变化里出现原片没有的锐利边缘，说明 G 重画或挪动了某个物体，它的轮廓随光色迁移进入了成片。`physics_check.py` 在固定工作尺寸（长边 1024）上，量原片边缘以外处这一变化的斜率（99.5 百分位），超过 1.0 判为不通过；`finish.py` 因此不用这张 G 稿（改走下一档，必要时 N 直出）。
+光的变化应当是平滑的，或沿着照片自己已有的边缘。若“成片减原片”的明暗变化里出现原片没有的锐利边缘，说明 G 重画或挪动了某个物体，它的轮廓随光色迁移进入了成片。`physics_check.py` 在固定工作尺寸（长边 1024）上，量原片边缘以外处这一变化的斜率（99.5 百分位），超过 1.0 判为不通过。v1.6.6：在 g-direct 主线里它只记入回执（`physics_final.serious`），交付前按 SKILL.md 第 4 步在成片上对照原片复看那个位置，确认是硬伤才补抽第 2 张。
 
 ## v1.3.0 天空光晕（`sky_glow`）
 
-平的亮天空不会自己在塔尖、屋脊、树梢旁边变亮。主光或局部提亮的范围盖到天空上，就会在主体周围留下一圈假光晕（2026-11-21 雨雾宝塔试验，当时没有任何一项检查报出来）。`physics_check.py` 在长边 1024 上找原片的平天空（亮而平滑，不含树梢、枝叶，也不含画面边框），先拟合并扣掉天空自身的平滑变化（上深下浅），再看紧挨地面的那一圈天空是否单独变亮：超过 3.0 L* 判为不通过，`finish.py` 和 `settle.py` 视为严重问题。标定：用户认可的成片 0.0–2.3（雨天池塘 2.3），宝塔光晕 3.9。
+平的亮天空不会自己在塔尖、屋脊、树梢旁边变亮。主光或局部提亮的范围盖到天空上，就会在主体周围留下一圈假光晕（2026-11-21 雨雾宝塔试验，当时没有任何一项检查报出来）。`physics_check.py` 在长边 1024 上找原片的平天空（亮而平滑，不含树梢、枝叶，也不含画面边框），先拟合并扣掉天空自身的平滑变化（上深下浅），再看紧挨地面的那一圈天空是否单独变亮：超过 3.0 L* 判为不通过，记入回执的 `physics_final.serious`（v1.6.6：g-direct 主线只报不拦，交付前按 SKILL.md 第 4 步复看）。标定：用户认可的成片 0.0–2.3（雨天池塘 2.3），宝塔光晕 3.9。
