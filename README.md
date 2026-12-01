@@ -306,7 +306,7 @@ It looks at what the host can do first, then decides how to work:
   <img src="docs/images/architecture.svg" alt="Two entry points — the skill (in an LLM agent with image generation) and the engine — with their deterministic tools" width="100%">
 </p>
 
-Two ways in. The skill runs the current route with the tools in `photographic-studio/optional/`. The engine still runs the earlier v1.4 route, from the archived copy in `legacy/v1.4/optional/` (its default tools path, `DEFAULT_TOOLS` in `engine/studio_engine/config.py`); it has not been moved to the v1.6 route yet. Both test sets (with and without OpenCV) run on every pull-request update and every push to `main`, and cover both.
+Two ways in. The skill runs the current route with the tools in `photographic-studio/optional/`. The engine still runs the earlier v1.4 route, from the archived copy in `legacy/v1.4/optional/` (its default tools path, `DEFAULT_TOOLS` in `engine/studio_engine/config.py`); it has not been moved to the skill's current route yet. Both test sets (with and without OpenCV) run on every pull-request update and every push to `main`, and cover both.
 
 | | Skill in an LLM agent with image generation (`photographic-studio/`) | Engine (`engine/`) |
 |---|---|---|

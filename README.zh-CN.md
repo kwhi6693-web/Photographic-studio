@@ -306,7 +306,7 @@ Skill 包里没有填 API 密钥的地方，也不包含引擎；引擎也不需
   <img src="docs/images/architecture.zh-CN.svg" alt="两个入口——skill（运行在具备生图能力的大模型 agent 里）和引擎——以及各自使用的确定性工具" width="100%">
 </p>
 
-两个入口。Skill 走当前路线，用 `photographic-studio/optional/` 里的工具；引擎仍走早先的 v1.4 路线，用归档在 `legacy/v1.4/optional/` 里的那份工具（这是它的默认工具路径，见 `engine/studio_engine/config.py` 的 `DEFAULT_TOOLS`），还没有迁到 v1.6 路线。PR 更新或推送到 `main` 时，会自动跑有、无 OpenCV 两套测试，两边都覆盖。
+两个入口。Skill 走当前路线，用 `photographic-studio/optional/` 里的工具；引擎仍走早先的 v1.4 路线，用归档在 `legacy/v1.4/optional/` 里的那份工具（这是它的默认工具路径，见 `engine/studio_engine/config.py` 的 `DEFAULT_TOOLS`），还没有迁到当前 Skill 路线。PR 更新或推送到 `main` 时，会自动跑有、无 OpenCV 两套测试，两边都覆盖。
 
 | | Skill 版（在生图大模型 agent 里，`photographic-studio/`） | 引擎（`engine/`） |
 |---|---|---|
