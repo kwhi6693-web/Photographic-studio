@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Photographic Studio v1.6.5 - pipeline: everything after the G call, in one command.
+"""Photographic Studio v1.6.6 - pipeline: everything after the G call, in one command.
 Usage: python3 pipeline.py SOURCE G_OUTPUT PARAMS_JSON OUT_PNG [RECEIPT_JSON] --g-direct [--g-draw=2 --g-prev=G1] [--genre=museum|night]
        python3 pipeline.py SOURCE SOURCE PARAMS_JSON OUT_PNG [RECEIPT_JSON] --quick-n
   SOURCE      the original photo;  G_OUTPUT  the host's generative edit (SOURCE / --no-g when there is no G)
@@ -26,13 +26,14 @@ v1.6.5 receipt summary: every receipt gets a "summary" block (added; no existing
   skill_version, mode, source_file, source_size, output_size, output_exists, g_draw (null unless --g-draw was given),
   status, label and reframed. Values that cannot be read are null and listed in summary.missing - never guessed.
   It is written after the image work, so it never changes a pixel. optional/batch_check.py reads it at the end of a batch.
+v1.6.6: pass genre to both look-route entries for night-aware transfer and enforce the shared crop limits.
 Deterministic; never asks; does not call G.
 """
 import json, subprocess, sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-SKILL_VERSION = 'v1.6.5'
+SKILL_VERSION = 'v1.6.6'
 LABELS = (('DELIVER_LOOK', '原片像素 + G 光色'), ('DELIVER_QUICK_N', 'N 直出'), ('DELIVER', 'G 直出 + 细节贴回'))
 
 
@@ -109,7 +110,7 @@ def main():
     src, g, pj, out = a[:4]; rec_p = a[4] if len(a) > 4 else None
     genre = opt.get('genre')
     params = json.loads(Path(pj).read_text(encoding='utf-8') or '{}') if Path(pj).exists() else {}
-    rec = {'tool': 'pipeline.py v1.6.5', 'backend': backend(), 'steps': {}, 'next': []}
+    rec = {'tool': f'pipeline.py {SKILL_VERSION}', 'backend': backend(), 'steps': {}, 'next': []}
     direct = '--g-direct' in sys.argv
 
     mode = 'quick-n' if '--quick-n' in sys.argv else 'g-direct' if direct else None
@@ -137,7 +138,7 @@ def main():
     def deliver_look(drafts, reason):
         # v1.6.3: the original's pixels with G's light and colour; None when it cannot be done
         from look_route import run as look
-        steps = look(src, drafts, params, out, reason)
+        steps = look(src, drafts, params, out, reason, genre=genre)
         rec['steps']['look'] = steps
         if steps.get('verdict') != 'DELIVER_LOOK':
             Path(out).unlink(missing_ok=True)
