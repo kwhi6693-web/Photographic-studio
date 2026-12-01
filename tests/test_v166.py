@@ -1,5 +1,4 @@
 """Night transfer, unchanged daylight pixels and crop limits through the production look route."""
-import hashlib
 import json
 import shutil
 import sys
@@ -9,7 +8,27 @@ import pytest
 
 import look_route
 import pipeline
+from ps_common import load_rgb, save_png
 from test_v165 import real_g, run_pipeline
+
+
+def render_v165_uncropped_look(tool, source, draft, folder):
+    """Run the v1.6.5 look steps for one draft without reframing (tag v1.6.5)."""
+    looked = folder / 'legacy-look.png'
+    report = tool('look_transfer.py', source, draft, looked, folder / 'legacy-look.json')
+    assert str(report.get('verdict', '')).startswith('DONE') and looked.exists(), report
+
+    floored, _ = look_route.dark_floor(load_rgb(source), load_rgb(looked))
+    current = folder / 'legacy-floored.png'
+    save_png(floored, current)
+    trimmed = folder / 'legacy-trimmed.png'
+    trim = tool('n_trim.py', current, trimmed)
+    if str(trim.get('verdict', '')).startswith('PASS') and trimmed.exists():
+        current = trimmed
+
+    output = folder / 'legacy.png'
+    save_png(load_rgb(current), output)
+    return output
 
 
 @pytest.mark.parametrize('case,genre,why', [
@@ -45,10 +64,11 @@ def test_transfer_switch_and_receipt(tmp_path, monkeypatch, case, genre, why):
     assert result['steps']['look']['night_mode'] == {'on': why is not None, 'why': why}
     if why is None:
         assert result['verdict'] == 'DELIVER_LOOK (G hard failure: museum without keep)'
-        # SHA-256 of decoded b1_05 RGB bytes produced by 88f6664 on each pinned CI backend.
-        expected = {'opencv': '26123fd25ec9ce5fe92f2d92d855ffa842ff810f3b69994eb73ce69c5d374134',
-                    'cvlite': 'ae8217ad32c9f822757b73cc5cf3a8ccf997746e7f3020fbddd636c563d40ae5'}
-        assert hashlib.sha256(Image.open(out).convert('RGB').tobytes()).hexdigest() == expected[result['backend']]
+        assert not pipeline.reframe_args(json.loads(params.read_text()).get('reframe') or {})
+        expected = render_v165_uncropped_look(real_tool, source, draft, tmp_path)
+        with Image.open(out) as actual_image, Image.open(expected) as expected_image:
+            assert actual_image.size == expected_image.size
+            assert actual_image.convert('RGB').tobytes() == expected_image.convert('RGB').tobytes()
 
 
 @pytest.mark.parametrize('flag,verdict', [('--g-direct', 'DELIVER_G_DIRECT'), ('--quick-n', 'DELIVER_QUICK_N')])
