@@ -48,7 +48,7 @@ Photographic Studio sits in between: **one word, one finished photo**. It reads 
 
 ## 🎞️ Before &amp; after
 
-> Left: original. Right: finished with the current version, v1.6.5. All photos were taken by the author.
+> Left: original. Right: edited with Photographic Studio. All photos were taken by the author.
 
 <table>
   <tr>
@@ -104,7 +104,7 @@ steps: measure 1.3 s · brief · G · finish 26.0 s · settle 33.4 s · n_trim 0
 | **G** | the image model of your agent (or of an API). It makes a draft from the brief; usually that draft is delivered after alignment, with protected details pasted back from your original. For very dark photos only its light and colour are used |
 | **N** | this project's own tools: fixed rules, no AI; they align the draft, paste back protected details, crop and protect highlights — and make the photo on their own when no G draft is usable |
 | **Director's brief** | what the agent writes after reading the photo: point of interest and style, subject, 2–4 light-and-colour moves (the first is always the key light), protected areas, crop |
-| **Label** | how a photo was made (v1.6.5): `G direct + detail restore` (default) · `original pixels + G light & colour` (very dark photos, large protected areas, or when G direct fails) · `N direct` (no usable G draft) · `+ reframe` when cropped |
+| **Label** | how a photo was made: `G direct + detail restore` (default) · `original pixels + G light & colour` (very dark photos, large protected areas, or when G direct fails) · `N direct` (no usable G draft) · `+ reframe` when cropped |
 | **Receipt** | the record of one photo: protected areas, check results, which G draft was used. Two lines by default; the full record when you say `show receipt` |
 | **Capability tiers** | what the skill does when your agent can't edit images or run Python (T1–T4, below) |
 | **Engine** | the same pipeline as a Python program, using model APIs with your own key (developers) |
@@ -306,12 +306,12 @@ It looks at what the host can do first, then decides how to work:
   <img src="docs/images/architecture.svg" alt="Two entry points — the skill (in an LLM agent with image generation) and the engine — with their deterministic tools" width="100%">
 </p>
 
-Two ways in. The skill runs the current route (v1.6.5) with the tools in `photographic-studio/optional/`. The engine still runs the earlier v1.4 route, from the archived copy in `legacy/v1.4/optional/` (its default tools path, `DEFAULT_TOOLS` in `engine/studio_engine/config.py`); it has not been moved to the v1.6 route yet. Both test sets (with and without OpenCV) run on every pull-request update and every push to `main`, and cover both.
+Two ways in. The skill runs the current route with the tools in `photographic-studio/optional/`. The engine still runs the earlier v1.4 route, from the archived copy in `legacy/v1.4/optional/` (its default tools path, `DEFAULT_TOOLS` in `engine/studio_engine/config.py`); it has not been moved to the v1.6 route yet. Both test sets (with and without OpenCV) run on every pull-request update and every push to `main`, and cover both.
 
 | | Skill in an LLM agent with image generation (`photographic-studio/`) | Engine (`engine/`) |
 |---|---|---|
 | Status | in daily use | prototype, waiting for an API key |
-| Route | v1.6.5: G direct + detail restore, or original pixels + G light &amp; colour | the archived v1.4 route (`legacy/v1.4/`) |
+| Route | latest: G direct + detail restore, or original pixels + G light &amp; colour | the archived v1.4 route (`legacy/v1.4/`) |
 | Who runs the steps | the agent, reading `SKILL.md` | code |
 | G (image model) | the host's built-in image tool | an image-editing API (OpenAI / Gemini, set in `config.toml`) |
 | Good for | editing photos today | batch evaluation, full-resolution output, the future app's back end |
@@ -359,14 +359,7 @@ LICENSE                       ← MIT
 
 ## 📝 Changes
 
-- **v1.6.5** — run reliability: receipts gain a `summary` block (sizes, label, which G draw was used, missing fields); new `batch_check.py`, for messages with 2 or more photos, checks the photo count at the start and each photo's receipt and final .jpg at the end. Pictures unchanged: byte-identical to v1.6.4 on 46 regression runs, with and without OpenCV.
-- **v1.6.4** — composition guidance: framing trunks and foliage are not clutter; keep space ahead of a moving subject and balancing negative space; keep strong verticals off the frame edge. Light and colour unchanged.
-- **v1.6.3** — new route for very dark photos, protected areas over 40% of the frame, or a failed G direct: original pixels + G light & colour; quick N clears haze in dark areas before lifting them. Blind test against Lightroom Auto (same-position tap-to-toggle, identical-image sentinels): 8 wins, 0 losses on 8 photos (4 sunny, 4 overcast; v1.6.3 Release). The v1.6.4 Release cites 12 wins, 0 losses for unmodified v1.6.3 outputs on 12 photos (adding 2 food, 1 dim interior, 1 night street); light and colour were not retested for v1.6.4. One judge, small sample. An earlier 2–0–2 record is void because its side-by-side layout had a position bias.
-- **v1.6.2** — slimmer package: scripts and references used only by the v1.4 route moved to `legacy/v1.4/`; results unchanged (pixel-identical).
-- **v1.6.1** — step-1 reading restored to v1.4.1 depth (genre page, story style, craft reading); not separately blind-tested.
-- **v1.6.0** — report-only checks for redrawn texture and invented dark-area detail; better quick N on very dark photos; faster detail restore and safer small boxes; finished photo and G intermediate delivered as .jpg links.
-
-Earlier versions: see [Releases](https://github.com/kwhi6693-web/Photographic-studio/releases) and `photographic-studio/README.md`.
+See [Releases](https://github.com/kwhi6693-web/Photographic-studio/releases) for version history.
 
 ## 📜 License
 
@@ -376,5 +369,5 @@ The example and test photographs (`docs/gallery/`, `docs/history/taste/`, `tests
 ---
 
 <p align="center">
-  <sub>Photographic Studio v1.6.5 · made for non-portrait photography · built together with Claude · code &amp; docs MIT · photos © the author</sub>
+  <sub>Photographic Studio · made for non-portrait photography · built together with Claude · code &amp; docs MIT · photos © the author</sub>
 </p>
