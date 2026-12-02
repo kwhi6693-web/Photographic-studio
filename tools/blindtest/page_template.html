@@ -17,20 +17,22 @@ h1{font-size:20px;margin:0}.mut{color:var(--mut);font-size:14px}
 .tag span{padding:8px 18px;border-radius:20px;background:var(--btn);color:var(--mut);font-size:17px;font-weight:600}
 .tag span.on{background:#e8e8e8;color:#111}
 .row{display:grid;gap:8px;margin-top:8px}.r3{grid-template-columns:repeat(3,minmax(0,1fr))}.r2{grid-template-columns:repeat(2,minmax(0,1fr))}
-button{min-height:48px;font:inherit;font-size:16px;border:0;border-radius:10px;background:var(--btn);color:var(--ink);cursor:pointer}
+button{min-height:48px;font:inherit;font-size:16px;border:0;border-radius:10px;background:var(--btn);color:var(--ink);cursor:pointer;padding:6px;overflow-wrap:anywhere}
 button.sel{background:#e8e8e8;color:#111}button:disabled{opacity:.4}
 button:focus-visible,input:focus-visible{outline:2px solid #fff;outline-offset:2px}
 input{width:100%;min-height:48px;margin-top:10px;font-size:16px;padding:0 12px;border-radius:10px;border:1px solid #555;background:#1f1f1f;color:var(--ink)}
 .next{width:100%;margin-top:12px;background:#d9d9d9;color:#111;font-weight:600}
 .hint{font-size:14px;color:var(--mut);margin:8px 2px 0}
-pre{white-space:pre-wrap;background:#1f1f1f;padding:14px;border-radius:10px;font-size:16px}
-#usable[hidden]{display:none}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#1f1f1f;padding:14px;border-radius:10px;font-size:16px}
+.row[hidden]{display:none}
 </style></head><body><main id="app">
 <div class="top"><h1>__TITLE__</h1><span class="mut" id="cnt"></span></div>
 <div class="frame" id="frame"><img id="i1" alt="图 1"><img id="i2" alt="图 2" class="h"></div>
 <div class="tag"><span id="t1" class="on">图 1</span><span id="t2">图 2</span></div>
 <p class="hint">点照片在原位切换，两张都看过才能作答。分不出就选「无明显差异」。__HINT__</p>
 <div class="row r3"><button id="b1" disabled>图 1 更好</button><button id="b0" disabled>无明显差异</button><button id="b2" disabled>图 2 更好</button></div>
+<p class="hint" id="strength-hint" hidden>犹豫一下才选的，点「略好一点」；毫不犹豫选出来的，点「明显更好」。</p>
+<div class="row r2" id="strength" hidden><button id="s1">略好一点</button><button id="s2">明显更好</button></div>
 <div class="row r2" id="usable" hidden><button id="u1">两张都能发</button><button id="u0">差的这张不想发</button></div>
 <input id="w" maxlength="8" placeholder="一个直觉词（如：通透、闷、假）" autocomplete="off">
 <button class="next" id="nx" disabled>下一题</button>
@@ -39,30 +41,40 @@ pre{white-space:pre-wrap;background:#1f1f1f;padding:14px;border-radius:10px;font
 {
 const IMG=__IMG__;
 const Q=__QS__;
-let i=0,show=1,seen=false,pick=null,use=null;const res=[];
+let i=0,show=1,seen=false,pick=null,strength=null,manualStrength=null,use=null;const res=[];
 const $=id=>document.getElementById(id);
 for(const k in IMG){new Image().src=IMG[k]}
 function load(){const q=Q[i];$('cnt').textContent=(i+1)+' / '+Q.length;
  $('frame').style.aspectRatio=q.ar;$('i1').src=IMG[q.a];$('i2').src=IMG[q.b];
- show=1;seen=false;pick=null;use=null;$('w').value='';paint();}
+ show=1;seen=false;pick=null;strength=null;manualStrength=null;use=null;$('w').value='';paint();}
 function paint(){$('i1').classList.toggle('h',show!==1);$('i2').classList.toggle('h',show!==2);
  $('t1').classList.toggle('on',show===1);$('t2').classList.toggle('on',show===2);
  for(const id of['b1','b0','b2']){$(id).disabled=!seen;$(id).classList.toggle('sel',pick===id)}
- const needUse=pick==='b1'||pick==='b2';$('usable').hidden=!needUse;
+ const preferred=pick==='b1'||pick==='b2';
+ for(const id of['strength-hint','strength','usable'])$(id).hidden=!preferred;
+ for(const id of['s1','s2'])$(id).classList.toggle('sel',strength===id);
  for(const id of['u1','u0'])$(id).classList.toggle('sel',use===id);
- $('nx').disabled=!pick||(needUse&&!use);}
+ $('nx').disabled=!pick||(preferred&&(!strength||!use));}
 $('frame').addEventListener('click',()=>{show=show===1?2:1;if(show===2)seen=true;paint()});
-for(const id of['b1','b0','b2'])$(id).addEventListener('click',()=>{pick=id;if(id==='b0')use=null;paint()});
-for(const id of['u1','u0'])$(id).addEventListener('click',()=>{use=id;paint()});
+for(const id of['b1','b0','b2'])$(id).addEventListener('click',()=>{if(pick!==id){pick=id;strength=null;manualStrength=null;use=null}paint()});
+for(const id of['s1','s2'])$(id).addEventListener('click',()=>{manualStrength=id;strength=id;paint()});
+for(const id of['u1','u0'])$(id).addEventListener('click',()=>{
+ if(use!==id){use=id;strength=id==='u0'?'s2':manualStrength}
+ paint();
+});
 $('nx').addEventListener('click',()=>{const m={b1:'1',b0:'平',b2:'2'};
+ const level=pick==='b0'?'':(strength==='s2'?' 明显':' 略好');
  const u=pick==='b0'?'':(use==='u1'?' 都能发':' 不想发');
- res.push(Q[i].q+' '+m[pick]+u+' '+($('w').value.trim().replace(/\s+/g,'')||'-'));i++;
+ res.push(Q[i].q+' '+m[pick]+level+u+' '+($('w').value.trim().replace(/\s+/g,'')||'-'));i++;
  if(i<Q.length){load();window.scrollTo(0,0);return}
  const t=res.join('\n');const a=$('app');a.innerHTML='';
  const h=document.createElement('h1');h.textContent='完成，复制下面的结果发回';
  const p=document.createElement('pre');p.textContent=t;
  const b=document.createElement('button');b.className='next';b.textContent='复制结果';
- b.addEventListener('click',()=>{navigator.clipboard.writeText(t).then(()=>b.textContent='已复制',()=>b.textContent='请长按上面的文字复制')});
+ b.addEventListener('click',async()=>{
+  try{await navigator.clipboard.writeText(t);b.textContent='已复制'}
+  catch{b.textContent='请长按上面的文字复制'}
+ });
  a.append(h,p,b);});
 load();
 }
