@@ -352,6 +352,49 @@ def test_holdout_repeat_is_blocked_and_forced_run_is_saved(tmp_path):
         make_set.main(args + ['--force-holdout', '--out', str(first), '--force'])
 
 
+def test_holdout_missing_candidate_stops_before_creating_run(tmp_path):
+    tiny_data(tmp_path, ['p0', 'p1', 'p2', 'regular'])
+    for pid in ('p0', 'p1', 'p2'):
+        (tmp_path / 'photos' / pid / 'PROTECTED').write_text('拍摄意图', encoding='utf-8')
+    (tmp_path / 'photos/p2/cand.png').unlink()
+    (tmp_path / 'sets').mkdir()
+    (tmp_path / 'sets/holdout.txt').write_text('p0\np1\np2\nregular\n', encoding='utf-8')
+    args = ['--data', str(tmp_path), '--candidate', 'cand', '--baseline', 'base',
+            '--g-draft', 'new', '--mode', 'full']
+    with pytest.raises(SystemExit, match='p2: missing cand'):
+        make_set.main(args + ['--set', 'holdout'])
+    assert list((tmp_path / 'runs').iterdir()) == []
+    regular = make_set.main(args)
+    key = json.loads((regular / 'key.json').read_text(encoding='utf-8'))
+    assert key['skipped'] == {'p2': 'missing cand'}
+
+
+def test_holdout_lists_all_unusable_photos(tmp_path, monkeypatch):
+    tiny_data(tmp_path, ['unaligned'])
+    (tmp_path / 'sets').mkdir()
+    (tmp_path / 'sets/holdout.txt').write_text('missing\nunaligned\n', encoding='utf-8')
+
+    def fail_alignment(*args):
+        raise bt_align.AlignError('cannot align')
+
+    monkeypatch.setattr(bt_align, 'same_frame', fail_alignment)
+    with pytest.raises(SystemExit) as exc:
+        make_set.main(['--data', str(tmp_path), '--candidate', 'cand', '--baseline', 'base',
+                       '--g-draft', 'new', '--set', 'holdout'])
+    assert 'missing: no such photo folder' in str(exc.value)
+    assert 'unaligned: cannot align' in str(exc.value)
+    assert list((tmp_path / 'runs').iterdir()) == []
+
+
+def test_report_counts_unique_photos_when_vetoes_overlap():
+    key = protected_key(3)
+    choices = {'p0': [CLEAR_LOSS] * 2, 'p1': [SLIGHT_LOSS] * 2, 'p2': [SLIGHT_LOSS] * 2}
+    result = score.score(key, protected_answers(key, choices))
+    report = score.report(result)
+    assert '3 张受保护照片触发否决（p0、p1、p2）' in report.splitlines()[0]
+    assert '明显输、至少三张受保护照片全部基准胜' in report
+
+
 def test_legacy_run_matches_pre_change_scoring(tmp_path):
     # Frozen projection from make_set.py at cf22570, seed 7. Shallow CI checkouts
     # use this historical key and the old score.py verdicts below.
@@ -384,15 +427,17 @@ def test_legacy_run_matches_pre_change_scoring(tmp_path):
         subprocess.run([sys.executable, str(old_tools / 'make_set.py'), '--data', str(data),
                         '--out', str(run), '--force', '--candidate', 'cand',
                         '--baseline', 'base', '--mode', 'full', '--seed', '7'], check=True)
-        key = json.loads(key_path.read_text(encoding='utf-8'))
     else:
         old_tools = None
 
     legacy = ('1-01 1 都能发 清透\n1-02 1 都能发 -\n1-03 平 一致\n1-04 2 都能发 -\n'
               '1-05 1 都能发 -\n1-06 2 都能发 -\n1-07 平 一致\n1-08 2 都能发 -\n')
+    manual_note = legacy.replace('1-05 1 都能发 -', '1-05 1 明显 不想发')
     answer_path = tmp_path / 'answers.txt'
     cases = [
         (legacy, 'pass', {'a': 'candidate', 'b': 'candidate', 'c': 'baseline'}),
+        (manual_note, 'pass',
+         {'a': 'candidate', 'b': 'candidate', 'c': 'baseline'}),
         (legacy.replace('1-08 2 都能发', '1-08 2 不想发'), 'fail',
          {'a': 'candidate', 'b': 'candidate', 'c': 'baseline'}),
         (legacy.replace('1-06 2 都能发', '1-06 1 都能发'), 'fail',
@@ -400,22 +445,27 @@ def test_legacy_run_matches_pre_change_scoring(tmp_path):
         (legacy.replace('1-07 平 一致', '1-07 1 都能发'), 'incomplete', {}),
     ]
     for text, gate, verdicts in cases:
+        answer_path.write_text(text, encoding='utf-8')
         if old_tools is not None:
-            answer_path.write_text(text, encoding='utf-8')
             old = subprocess.run([sys.executable, str(old_tools / 'score.py'), '--run', str(run),
                                   '--answers', str(answer_path)], capture_output=True)
             assert old.returncode == {'pass': 0, 'fail': 1, 'incomplete': 2}[gate]
             result = json.loads((run / 'result.json').read_text(encoding='utf-8'))
             assert (result['gate'], {pid: p['verdict'] for pid, p in result['photos'].items()}) == (gate, verdicts)
-        result = score.score(key, score.parse(text))
+        assert score.main(['--run', str(run), '--answers', str(answer_path)]) == {
+            'pass': 0, 'fail': 1, 'incomplete': 2,
+        }[gate]
+        result = json.loads((run / 'result.json').read_text(encoding='utf-8'))
         assert (result['gate'], {pid: p['verdict'] for pid, p in result['photos'].items()}) == (gate, verdicts)
+        if text == manual_note:
+            assert result['photos']['c']['words'] == ['明显 不想发']
+            assert not result['regressions']
 
 
-@pytest.mark.skipif(shutil.which('node') is None, reason='needs Node to execute the page JavaScript')
-def test_answer_page_requires_both_rows_and_allows_strength_override(tmp_path):
+def run_answer_page(tmp_path, count, checks):
     page = tmp_path / 'test.html'
     make_set.write_page(page, '测试', [{'q': f'1-0{i}', 'ar': '1 / 1', 'a': 'a', 'b': 'b'}
-                                       for i in range(1, 4)], {'a': 'a.jpg', 'b': 'b.jpg'}, '')
+                                       for i in range(1, count + 1)], {'a': 'a.jpg', 'b': 'b.jpg'}, '')
     script = re.search(r'<script>(.*?)</script>', page.read_text(encoding='utf-8'), re.S)[1]
     # Minimal DOM for the real page script. Layout is checked in a browser separately.
     dom = """
@@ -431,7 +481,12 @@ global.document = {getElementById: get, createElement: element};
 global.Image = class {};
 global.window = {scrollTo() {}};
 """
-    checks = """
+    subprocess.run(['node', '-'], input=dom + script + checks, text=True, check=True)
+
+
+@pytest.mark.skipif(shutil.which('node') is None, reason='needs Node to execute the page JavaScript')
+def test_answer_page_requires_both_rows_and_allows_strength_override(tmp_path):
+    run_answer_page(tmp_path, 3, """
 get('frame').click();
 get('b2').click();
 assert.equal(get('strength').hidden, false);
@@ -460,5 +515,39 @@ assert.equal(get('nx').disabled, false);
 get('nx').click();
 assert.equal(get('app').children[1].textContent,
              '1-01 2 略好 不想发 -\\n1-02 1 明显 都能发 -\\n1-03 平 -');
-"""
-    subprocess.run(['node', '-'], input=dom + script + checks, text=True, check=True)
+""")
+
+
+@pytest.mark.skipif(shutil.which('node') is None, reason='needs Node to execute the page JavaScript')
+def test_answer_page_restores_manual_strength_after_correcting_usability(tmp_path):
+    run_answer_page(tmp_path, 3, """
+get('frame').click();
+get('b1').click();
+get('s1').click();
+get('u0').click();
+assert.equal(get('s2').classList.sel, true);
+get('u1').click();
+assert.equal(get('s1').classList.sel, true);
+get('nx').click();
+
+get('frame').click();
+get('b1').click();
+get('u0').click();
+get('u1').click();
+assert.equal(get('s2').classList.sel, false);
+assert.equal(get('nx').disabled, true);
+get('s2').click();
+get('nx').click();
+
+get('frame').click();
+get('b1').click();
+get('u0').click();
+get('s1').click();
+get('u0').click();
+assert.equal(get('s1').classList.sel, true);
+get('u1').click();
+assert.equal(get('s1').classList.sel, true);
+get('nx').click();
+assert.equal(get('app').children[1].textContent,
+             '1-01 1 略好 都能发 -\\n1-02 1 明显 都能发 -\\n1-03 1 略好 都能发 -');
+""")

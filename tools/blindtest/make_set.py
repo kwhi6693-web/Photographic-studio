@@ -194,6 +194,9 @@ def build_run(a, data, wanted, holdout_run=None):
         align_info[pid] = info
         if intent:
             protected[pid] = intent
+    if a.photo_set == 'holdout' and skipped:
+        reasons = '\n'.join(f'  {pid}: {why}' for pid, why in skipped.items())
+        sys.exit('验收清单存在无法入题的照片：\n' + reasons)
     if not framed:
         sys.exit('nothing to compare: ' + json.dumps(skipped, ensure_ascii=False))
 

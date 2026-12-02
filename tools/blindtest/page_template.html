@@ -41,12 +41,12 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#1f1f1f;padding:14px;
 {
 const IMG=__IMG__;
 const Q=__QS__;
-let i=0,show=1,seen=false,pick=null,strength=null,use=null;const res=[];
+let i=0,show=1,seen=false,pick=null,strength=null,manualStrength=null,use=null;const res=[];
 const $=id=>document.getElementById(id);
 for(const k in IMG){new Image().src=IMG[k]}
 function load(){const q=Q[i];$('cnt').textContent=(i+1)+' / '+Q.length;
  $('frame').style.aspectRatio=q.ar;$('i1').src=IMG[q.a];$('i2').src=IMG[q.b];
- show=1;seen=false;pick=null;strength=null;use=null;$('w').value='';paint();}
+ show=1;seen=false;pick=null;strength=null;manualStrength=null;use=null;$('w').value='';paint();}
 function paint(){$('i1').classList.toggle('h',show!==1);$('i2').classList.toggle('h',show!==2);
  $('t1').classList.toggle('on',show===1);$('t2').classList.toggle('on',show===2);
  for(const id of['b1','b0','b2']){$(id).disabled=!seen;$(id).classList.toggle('sel',pick===id)}
@@ -56,9 +56,12 @@ function paint(){$('i1').classList.toggle('h',show!==1);$('i2').classList.toggle
  for(const id of['u1','u0'])$(id).classList.toggle('sel',use===id);
  $('nx').disabled=!pick||(preferred&&(!strength||!use));}
 $('frame').addEventListener('click',()=>{show=show===1?2:1;if(show===2)seen=true;paint()});
-for(const id of['b1','b0','b2'])$(id).addEventListener('click',()=>{if(pick!==id){pick=id;strength=null;use=null}paint()});
-for(const id of['s1','s2'])$(id).addEventListener('click',()=>{strength=id;paint()});
-for(const id of['u1','u0'])$(id).addEventListener('click',()=>{use=id;if(id==='u0')strength='s2';paint()});
+for(const id of['b1','b0','b2'])$(id).addEventListener('click',()=>{if(pick!==id){pick=id;strength=null;manualStrength=null;use=null}paint()});
+for(const id of['s1','s2'])$(id).addEventListener('click',()=>{manualStrength=id;strength=id;paint()});
+for(const id of['u1','u0'])$(id).addEventListener('click',()=>{
+ if(use!==id){use=id;strength=id==='u0'?'s2':manualStrength}
+ paint();
+});
 $('nx').addEventListener('click',()=>{const m={b1:'1',b0:'平',b2:'2'};
  const level=pick==='b0'?'':(strength==='s2'?' 明显':' 略好');
  const u=pick==='b0'?'':(use==='u1'?' 都能发':' 不想发');

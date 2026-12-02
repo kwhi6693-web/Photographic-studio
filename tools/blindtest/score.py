@@ -21,17 +21,25 @@ USABILITY = r'两张都能发|都能发|差的这张不想发|不想发'
 LINE = re.compile(
     rf'^\s*(\d+)-(\d+)\s+(1|2|平)(?:\s+(?:(略好|明显)\s+)?({USABILITY}))?(?:\s+(.*?))?\s*$'
 )
+LEGACY_LINE = re.compile(
+    rf'^\s*(\d+)-(\d+)\s+(1|2|平)(?:\s+({USABILITY}))?(?:\s+(.*?))?\s*$'
+)
 STRENGTH = {'未标': 0, '略好': 1, '明显': 2}
 VETO_LABELS = {1: '单题不想发', 2: '同 G 稿下两题均选基准', 3: '明显输', 4: '至少三张受保护照片全部基准胜'}
 
 
-def parse(text):
+def parse(text, *, legacy=False):
+    pattern = LEGACY_LINE if legacy else LINE
     out = {}
     for raw in text.splitlines():
-        m = LINE.match(raw)
+        m = pattern.match(raw)
         if not m:
             continue
-        b, k, choice, strength, flag, word = m.groups()
+        if legacy:
+            b, k, choice, flag, word = m.groups()
+            strength = None
+        else:
+            b, k, choice, strength, flag, word = m.groups()
         qid = f'{int(b)}-{int(k):02d}'
         usable = None if flag is None else (flag in ('都能发', '两张都能发'))
         out[qid] = {'choice': choice, 'usable': usable, 'word': (word or '').strip(' -') or None,
@@ -160,8 +168,8 @@ def report(r, *, color=False):
         for pid in ids:
             veto_labels.setdefault(pid, []).extend(VETO_LABELS[rule] for rule in veto['rules'])
     summary = []
-    if r['vetoes']:
-        summary.append(f"{len(r['vetoes'])} 项否决（{'、'.join(sorted(veto_labels))}）")
+    if veto_labels:
+        summary.append(f"{len(veto_labels)} 张受保护照片触发否决（{'、'.join(sorted(veto_labels))}）")
     if flagged:
         summary.append(f'{len(flagged)} 项警告（{"、".join(sorted(flagged))}）')
     if r['regressions']:
@@ -221,7 +229,7 @@ def main(argv=None):
     run = Path(a.run)
     key = json.loads((run / 'key.json').read_text(encoding='utf-8'))
     text = '\n'.join(Path(f).read_text(encoding='utf-8') for f in a.answers) if a.answers else sys.stdin.read()
-    r = score(key, parse(text))
+    r = score(key, parse(text, legacy='g_draft' not in key))
     (run / 'result.json').write_text(json.dumps(r, ensure_ascii=False, indent=1), encoding='utf-8')
     print(report(r, color=sys.stdout.isatty() and not os.environ.get('NO_COLOR')))
     return {'pass': 0, 'fail': 1, 'incomplete': 2}[r['gate']]
