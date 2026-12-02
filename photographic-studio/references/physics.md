@@ -21,22 +21,13 @@
 
 在“摄影意图”之后加一句：`Follow real light physics: keep the existing light direction and time of day, shadows stay darker and cooler than sunlit areas, sky graded naturally, reflections dimmer than the objects, no added light sources, no halos. Do not add a spotlight or a glow around the subject; dark backgrounds stay as dark and clean as in the source.`（v0.3.6；第二句 v0.3.7 加。SKILL.md 第 3 步的提示词已包含此句。）
 
-## 3. 给 N 的要求（`grade.py` 参数怎么用）
+## 3. 快速 N 直出
 
-- **v0.3.7 不造光**：突出主角优先收周边；`grade.py` 的正向 `lift` 会自动按每个像素原本的亮度起作用（暗处几乎不动），所以不会在暗背景上提出光圈；`look_transfer.py` 不会把 G 在暗背景上加的光带过来。
-- 提亮主角用 `regions`，范围要跟着光走：只在受光的区域提亮（可加 `only_L` 只作用于本来较亮的部分），不要把阴影里的东西提得比受光面亮。
-- 提暗部（`shadows`）要有限度：提完之后影子仍然明显比受光面暗。
-- 冷暖：`tone_split` 亮部偏暖、暗部偏冷，方向与日光规律一致；反过来只在原片本来就如此时（如室内暖灯）。
-- 天空：用 `gradient` 从上往下压，越往地平线压得越少。
-- `clarity` 适量，出现边缘亮边、暗边就减小。
+G 不可用或失败时，快速 N 直出由 `quick_n.py` 自动定参（参数文件里已有 `key_light` 时会用上，不是必需），执行模型不写 `grade.py` 参数。
 
-## 4. 检查（验收第七项“自然度”的一部分，必做）
+## 4. 检查（主线自动运行）
 
-运行 `optional/physics_check.py 原片 成片`，它检查八项：明暗次序、受光与阴影的分离、阴影冷暖、天空渐变、边缘光晕、光源最亮，以及 v0.3.7 新增的**假聚光**（暗背景上出现没有光源的光圈、椭圆亮区）和**暗斑**（局部压出的一块暗、偏到一侧的暗角）。
-
-- `PHYSICALLY_PLAUSIBLE` → 通过。
-- `CHECK_BY_EYE: <项目>` → 在 100% 下看那一项指出的问题。确实违反物理 → 用 `grade.py` 修（参照第 3 节）或回到上一步；修完再查。确认是原片本身如此（例如逆光剪影、室内暖灯造成阴影更暖）→ 在验收记录里写明原因后可以交付。
-- 验收记录第七项写成：`自然度 ✓（100% 看了…；physics_check 通过）`。
+`pipeline.py` 出片时自动运行 `physics_check.py`，检查项包括明暗次序、受光与阴影的分离、阴影冷暖、天空渐变、边缘光晕、假聚光、暗斑、重影、天空光晕、光源最亮等，结果写进回执的 `physics_final`，只报不拦。`serious` 里出现 halo、spotlight_glow、sky_glow 时，按 SKILL.md 第 4 步在成片上对照原片复看；出现重影（`ghost_edges`）见文末“v1.2.9 重影 / 双边”一节。确认是原片本身如此、或肉眼看不出假光，照常交付。
 
 ## 5. 证据与限制
 
