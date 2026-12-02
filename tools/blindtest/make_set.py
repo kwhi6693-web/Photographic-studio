@@ -5,7 +5,8 @@ Data layout (private, never committed - see .gitignore):
   DATA/photos/<id>/<version>.jpg|jpeg|png     e.g. photos/s1/original.jpg, photos/s1/LR.jpg, photos/s1/v1.6.3.jpg
 
 Usage:
-  python3 tools/blindtest/make_set.py --data blindtest_data --candidate v2.0-rc1 --baseline v1.6.3 [--ids all|s1,o2]
+  python3 tools/blindtest/make_set.py --data blindtest_data --candidate v2.0-rc1 --baseline v1.6.3 --g-draft same|new
+                                      [--ids all|s1,o2 | --set holdout] [--gate normal|parity] [--force-holdout]
                                       [--mode tone|full] [--inline] [--seed N] [--out DIR]
 
 Every photo becomes one pair shown twice, sides swapped, both inside the same batch and spread apart
@@ -90,12 +91,36 @@ def write_page(path, title, qs, images, hint):
     path.write_text(html, encoding='utf-8')
 
 
+def read_holdout(data, candidate, force):
+    manifest = data / 'sets' / 'holdout.txt'
+    if not manifest.is_file():
+        sys.exit(f'no holdout list: {manifest}')
+    ids = list(dict.fromkeys(line for line in map(str.strip, manifest.read_text(encoding='utf-8').splitlines())
+                             if line and not line.startswith('#')))
+    count = 0
+    for path in (data / 'runs').glob('*/key.json'):
+        try:
+            key = json.loads(path.read_text(encoding='utf-8'))
+        except (OSError, ValueError) as exc:
+            sys.exit(f'cannot read run history {path}: {exc}')
+        if key.get('set') == 'holdout' and key.get('candidate') == candidate:
+            count += 1
+    if count and not force:
+        sys.exit(f'{candidate} 已在验收照片上出题 {count} 次。再次出题请加 --force-holdout。')
+    return ids, count + 1
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--data', required=True)
     ap.add_argument('--candidate', required=True)
     ap.add_argument('--baseline', required=True)
-    ap.add_argument('--ids', default='all')
+    selection = ap.add_mutually_exclusive_group()
+    selection.add_argument('--ids', default='all')
+    selection.add_argument('--set', choices=('holdout',), dest='photo_set')
+    ap.add_argument('--g-draft', choices=('same', 'new'), required=True)
+    ap.add_argument('--gate', choices=('normal', 'parity'), default='normal')
+    ap.add_argument('--force-holdout', action='store_true')
     ap.add_argument('--mode', choices=('tone', 'full'), default='tone')
     ap.add_argument('--out')
     ap.add_argument('--seed', type=int)
@@ -113,17 +138,42 @@ def main(argv=None):
     photos_dir = data / 'photos'
     if not photos_dir.is_dir():
         sys.exit(f'no photos folder: {photos_dir}')
+    if a.photo_set == 'holdout':
+        runs = data / 'runs'
+        runs.mkdir(parents=True, exist_ok=True)
+        lock = runs / '.holdout-lock'
+        try:
+            lock.mkdir()
+        except FileExistsError:
+            sys.exit(f'验收照片正在出题。若上次异常中断，确认无其他出题进程后再移除 {lock}。')
+        try:
+            wanted, holdout_run = read_holdout(data, a.candidate, a.force_holdout)
+            return build_run(a, data, wanted, holdout_run)
+        finally:
+            lock.rmdir()
+
     wanted = sorted(p.name for p in photos_dir.iterdir() if p.is_dir()) if a.ids == 'all' else a.ids.split(',')
+    return build_run(a, data, wanted)
+
+
+def build_run(a, data, wanted, holdout_run=None):
+    photos_dir = data / 'photos'
     seed = a.seed if a.seed is not None else random.SystemRandom().randrange(1 << 30)
     rng = random.Random(seed)
 
     # load and frame every usable photo
-    framed, skipped, align_info = {}, {}, {}
+    framed, skipped, align_info, protected = {}, {}, {}, {}
     for pid in wanted:
         d = photos_dir / pid
         if not d.is_dir():
             skipped[pid] = 'no such photo folder'
             continue
+        marker = d / 'PROTECTED'
+        intent = None
+        if marker.is_file():
+            intent = marker.read_text(encoding='utf-8-sig').partition('\n')[0].strip()
+            if not intent:
+                sys.exit(f'{marker}：请写一句意图（第一行）。')
         fc, fb = find_version(d, a.candidate), find_version(d, a.baseline)
         if fc is None or fb is None:
             skipped[pid] = 'missing ' + ' and '.join(v for v, f in ((a.candidate, fc), (a.baseline, fb)) if f is None)
@@ -142,12 +192,26 @@ def main(argv=None):
             box = (b_out.shape[1], b_out.shape[0])
         framed[pid] = {'c': bt_align.to_image(c_out), 'b': bt_align.to_image(b_out), 'box': box}
         align_info[pid] = info
+        if intent:
+            protected[pid] = intent
     if not framed:
         sys.exit('nothing to compare: ' + json.dumps(skipped, ensure_ascii=False))
 
+    if not framed.keys() - protected.keys():
+        sys.exit('至少需要 1 张常规照片，净胜只按常规照片算。')
+    if a.g_draft == 'new' and len(protected) < 3:
+        print('受保护照片不足 3 张，规则 4 不生效', file=sys.stderr)
+
     stamp = datetime.date.today().isoformat()
-    out = Path(a.out) if a.out else data / 'runs' / f'{stamp}_{a.candidate}-vs-{a.baseline}_{a.mode}'
+    suffix = f'_holdout-{holdout_run}' if holdout_run is not None else ''
+    out = Path(a.out) if a.out else data / 'runs' / f'{stamp}_{a.candidate}-vs-{a.baseline}_{a.mode}{suffix}'
+    if a.photo_set == 'holdout' and out.resolve().parent != (data / 'runs').resolve():
+        sys.exit('验收照片的运行目录必须直接放在 DATA/runs 下，才能登记出题次数。')
     if out.exists() and any(out.iterdir()):
+        if a.force and (out / 'key.json').is_file():
+            previous = json.loads((out / 'key.json').read_text(encoding='utf-8'))
+            if previous.get('set') == 'holdout':
+                sys.exit('请给验收照片使用新的 --out，保留此前的出题记录。')
         if not a.force:
             sys.exit(f'{out} already exists; use --force or another --out')
         for old in out.glob('batch*'):          # only what an earlier run of this tool wrote
@@ -159,7 +223,8 @@ def main(argv=None):
 
     key = {'candidate': a.candidate, 'baseline': a.baseline, 'mode': a.mode, 'seed': seed,
            'created': datetime.datetime.now().isoformat(timespec='seconds'),
-           'photos': sorted(framed), 'skipped': skipped, 'align': align_info, 'batches': []}
+           'protected': protected, 'g_draft': a.g_draft, 'set': a.photo_set, 'gate': a.gate,
+           'holdout_run': holdout_run, 'photos': sorted(framed), 'skipped': skipped, 'align': align_info, 'batches': []}
     hint = '' if a.mode == 'tone' else '两张放在同一个框里居中显示，比例不同时会留边。'
     for bn, photos in enumerate(plan_batches(sorted(framed), a.max_questions, rng), 1):
         items, gap = order_batch(photos, rng)
