@@ -2,7 +2,7 @@
 import numpy as np
 
 from look_transfer import cv2
-from ps_common import blur, srgb_to_lab
+from ps_common import sky_mask, srgb_to_lab
 
 SKY_MIN_SHARE = 0.10
 BLUE_MIN_SHARE = 0.05
@@ -14,15 +14,16 @@ HINT = ('补抽第 2 张 G，沿用同一提示词；再用 --g-direct --g-draw=
 
 
 def time_shift(source_lab, draft_lab, coverage=None, genre=None):
-    """Check bright, smooth blue sky, including openings below the top edge."""
+    """Check bright, smooth blue sky connected to the top edge."""
     report = {'sky_fraction': None, 'blue_fraction': None, 'orange_fraction': None,
               'blue_to_gray_fraction': None, 'reason': None}
     if genre in ('night', 'museum'):
         return report
     L, a, b = np.moveaxis(source_lab, -1, 0)
-    radius = 2 * max(1, round(max(L.shape) / 240))
-    sky = (L >= 55) & (b <= -3) & (np.abs(a) <= 18) & (np.abs(L - blur(L, radius)) < 5)
-    sky[L.shape[0] // 2:] = False
+    a_limit = np.where(b <= -30, 30, 18)
+    daylight = (L >= 55) & (b <= -3) & (np.abs(a) <= a_limit)
+    daylight[L.shape[0] // 2:] = False
+    sky = sky_mask(L, candidate=daylight, expand_candidate=False)
     if coverage is not None:
         sky &= coverage >= 0.999
     blue = sky & (b <= -15) & (np.hypot(a, b) >= 20)

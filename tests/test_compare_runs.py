@@ -63,3 +63,15 @@ def test_compare_rejects_duplicate_photo_number(tmp_path):
     result = subprocess.run([sys.executable, str(SCRIPT), str(a), str(b)], capture_output=True, text=True)
     assert result.returncode == 2
     assert 'duplicate receipt number 1' in result.stderr
+
+
+def test_compare_counts_recovered_first_draft_after_second_call(tmp_path):
+    a, b = tmp_path / 'A', tmp_path / 'B'
+    a.mkdir()
+    b.mkdir()
+    saved = {'verdict': 'DELIVER_LOOK (very dark original)', 'summary': {'g_draw': 2, 'reframed': False},
+             'steps': {'look': {'drafts': ['first.png'], 'g_used_draw': 1}}}
+    receipt(a, 'A_1_receipt.json', saved)
+    receipt(b, 'B_1_receipt.json', saved)
+    result = subprocess.run([sys.executable, str(SCRIPT), str(a), str(b)], capture_output=True, text=True, check=True)
+    assert '| 1 | A | 1 | 原片像素 + G 光色 | 否 | — | 2 |' in result.stdout

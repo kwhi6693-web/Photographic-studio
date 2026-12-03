@@ -251,10 +251,12 @@ def run(source, generated, params, output, genre=None, *, confidence_fallback_ar
     A repeat of time shift or clipping is a hard failure on draw 2. The pipeline
     handles delivery without reusing its light or colour. Sentinels, drift and
     physics remain diagnostic, and the existing geometry and keep rules apply.
+    Pass output=None to recheck eligibility without rendering a final image.
     """
     if not direct:
         raise ValueError('the non-direct g-first mode was removed in v1.6.2; use --g-direct')
     lite = getattr(cv2, 'LITE', False)
+    objective_only = output is None
     regions = regions_of(params)
     ghost_setting = resolve_ghost_limit(params, ghost_residual_limit_cli)
     ghost_residual_limit = ghost_setting['value']
@@ -284,7 +286,7 @@ def run(source, generated, params, output, genre=None, *, confidence_fallback_ar
 
     def finish(reason=None):
         hint = next((text for key, text in REDRAW_HINTS.items() if reason and key in reason), None)
-        if direct and hint and draw < 2:
+        if not objective_only and direct and hint and draw < 2:
             # v1.4.6: a failure a new draw can fix asks for one more G instead of falling back
             Path(output).unlink(missing_ok=True)
             verdict = f'REDRAW_G: {reason}'
@@ -292,12 +294,12 @@ def run(source, generated, params, output, genre=None, *, confidence_fallback_ar
             steps['next'].append(hint)
             return {'tool': 'g_first.py', 'steps': {'g_first': steps}, 'verdict': verdict,
                     'next': steps['next'], 'output': None}
-        verdict = f'FALLBACK: {reason}' if reason else 'DELIVER_G_DIRECT'
+        verdict = f'FALLBACK: {reason}' if reason else 'CHECKED_G_DIRECT' if objective_only else 'DELIVER_G_DIRECT'
         steps['verdict'] = verdict
         if reason:
             steps['next'].append(QUICK_N)
         return {'tool': 'g_first.py', 'steps': {'g_first': steps}, 'verdict': verdict,
-                'next': steps['next'], 'output': None if reason else str(output)}
+                'next': steps['next'], 'output': None if reason or objective_only else str(output)}
 
     if steps['museum_gate'] != 'pass':
         return finish('museum without keep')
@@ -309,13 +311,25 @@ def run(source, generated, params, output, genre=None, *, confidence_fallback_ar
         return finish('cannot read source or G')
     aligned, steps['align'] = align_g(original, draft)
     coverage = steps['align'].pop('_coverage', None)
-    # The raw-draft scene check is independent of our registration.
-    scene = tool('check_g_output.py', source, generated)
     precheck = steps['precheck']
-    precheck['check_g_output'].update({field: scene[field] for field in
-                                      ('verdict', 'structure_corr', 'orb_inliers',
-                                       'structure_corr_registered', 'aspect_ok', 'framing_warning')
-                                      if field in scene})
+
+    def check_scene():
+        scene = tool('check_g_output.py', source, generated)
+        precheck['check_g_output'].update({field: scene[field] for field in
+                                          ('verdict', 'structure_corr', 'orb_inliers',
+                                           'structure_corr_registered', 'aspect_ok', 'framing_warning')
+                                          if field in scene})
+        return scene.get('scene_correspondence_ok') is True
+
+    def confirm_objective_failure(reason):
+        # A clean audit cannot exclude a donor. Verify scene correspondence
+        # only before an audit would exclude it on a measured hard failure.
+        if objective_only and not check_scene():
+            return finish('precheck: scene correspondence')
+        steps['objective_failure'] = reason
+        return finish(reason)
+
+    scene_ok = objective_only or check_scene()
     if aligned is None:
         return finish('cannot align')
     report = precheck['check_g_output']
@@ -334,10 +348,10 @@ def run(source, generated, params, output, genre=None, *, confidence_fallback_ar
         save_png(aligned, current)
         precheck['physics_g'] = {'serious': None, 'hints': None, 'verdict': 'SKIPPED_G_DIRECT'}
         lab_source, lab_g = srgb_to_lab(original), srgb_to_lab(load_rgb(current))
-        sky = sky_mask(lab_source[..., 0])
         boxes = pixel_boxes(regions, original.shape)
-        precheck['drift'] = measure_drift(lab_source, lab_g, ~sky, darkening_thresholds)
-        if direct:
+        if not objective_only:
+            sky = sky_mask(lab_source[..., 0])
+            precheck['drift'] = measure_drift(lab_source, lab_g, ~sky, darkening_thresholds)
             # v1.6.0: read-only sentinels (texture redraw, invented shadow detail): report and ask for a look, never stop
             try:
                 precheck['sentinel'] = sentinel.measure(original, aligned, coverage)
@@ -346,7 +360,7 @@ def run(source, generated, params, output, genre=None, *, confidence_fallback_ar
         precheck['confidence'] = {'low_area_outside_keep': None, 'small_flags': [], 'verdict': 'SKIPPED_G_DIRECT'}
 
         failures = []
-        if scene.get('scene_correspondence_ok') is not True:
+        if not scene_ok:
             failures.append('scene correspondence')
         if precheck['drift']['verdict'].startswith('FALLBACK: '):
             precheck['drift']['verdict'] = 'REPORT: ' + precheck['drift']['verdict'].removeprefix('FALLBACK: ')
@@ -356,8 +370,7 @@ def run(source, generated, params, output, genre=None, *, confidence_fallback_ar
             'time_shift': redraw_checks.time_shift(lab_source, lab_g, coverage, genre),
         }
         if objective['time_shift']['reason']:
-            steps['objective_failure'] = objective['time_shift']['reason']
-            return finish(steps['objective_failure'])
+            return confirm_objective_failure(objective['time_shift']['reason'])
         if direct and precheck.get('sentinel', {}).get('flags'):
             steps['next'].append(sentinel.recheck_note(precheck['sentinel']))
 
@@ -425,8 +438,9 @@ def run(source, generated, params, output, genre=None, *, confidence_fallback_ar
         protected = load_rgb(current)
         reason = redraw_checks.measure_clipping(objective, load_rgb(source_grid), protected)
         if reason:
-            steps['objective_failure'] = reason
-            return finish(reason)
+            return confirm_objective_failure(reason)
+        if objective_only:
+            return finish()
         save_png(protected, candidate)
         final = steps['physics_final'] = physics(source_grid, candidate, ghost_residual_limit)
         final['verdict'] = 'REPORT_ONLY_G_DIRECT'

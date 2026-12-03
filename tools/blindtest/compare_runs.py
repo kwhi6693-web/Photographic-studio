@@ -59,7 +59,10 @@ def receipt_row(rec):
     if selected == 2 and route == ROUTES['DELIVER_LOOK']:
         drafts = look.get('drafts') or []
         index = look.get('g_used_index')
-        if len(drafts) == 2:
+        used_draw = look.get('g_used_draw')
+        if used_draw in (1, 2):
+            selected = used_draw
+        elif len(drafts) == 2:
             if index not in (0, 1):
                 used = look.get('g_used')
                 index = drafts.index(used) if drafts.count(used) == 1 else None

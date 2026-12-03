@@ -150,13 +150,17 @@ def test_early_look_checks_finished_candidate(tmp_path, monkeypatch, draw, expec
 
     def transfer(name, *args):
         if name == 'look_transfer.py':
+            assert args[1] == str(draft)
             shutil.copyfile(draft, args[2])
             return {'verdict': 'DONE'}
         return tool(name, *args)
 
     monkeypatch.setattr(look_route, 'tool', transfer)
-    monkeypatch.setattr(sys, 'argv', ['pipeline.py', *map(str, (source, draft, params, out, receipt)),
-                                      '--g-direct', f'--g-draw={draw}'])
+    args = ['pipeline.py', *map(str, (source, draft, params, out, receipt)),
+            '--g-direct', f'--g-draw={draw}']
+    if draw == 2:
+        args.append(f'--g-prev={source}')
+    monkeypatch.setattr(sys, 'argv', args)
     assert pipeline.main() == 0
     run = json.loads(receipt.read_text())
     assert run['verdict'].startswith(expected)
@@ -166,7 +170,9 @@ def test_early_look_checks_finished_candidate(tmp_path, monkeypatch, draw, expec
 
 @pytest.mark.parametrize('case,expected', [
     ('neutral_ceiling', None),
-    ('blue_under_arch', 'time_shift: day_to_sunset'),
+    ('blue_under_arch', None),
+    ('cool_wall', None),
+    ('vivid_blue', 'time_shift: sunny_to_overcast'),
     ('mixed_sky', 'time_shift: sunny_to_overcast'),
     ('small_blue_patch', None),
 ])
@@ -174,9 +180,18 @@ def test_time_shift_blue_evidence(case, expected):
     source = np.zeros((300, 500, 3), np.float32)
     source[..., 0] = 15
     if case == 'blue_under_arch':
+        # A dark arch disconnects the sky from the top edge.
         source[35:135, :, :] = [70, -3, -25]
         draft = source.copy()
         draft[35:135, :, :] = [55, 25, 32]
+    elif case == 'cool_wall':
+        source[23:98, 42:-42, :] = [65.37, .69, -9.77]
+        draft = source.copy()
+        draft[23:98, 42:-42, :] = [63.19, 15.05, 27.96]
+    elif case == 'vivid_blue':
+        source[:75, :, :] = [57.61, 21.64, -62.27]
+        draft = source.copy()
+        draft[:75, :, 1:] = 0
     elif case == 'neutral_ceiling':
         source[:100, :, :] = [70, 0, 0]
         draft = source.copy()
@@ -187,7 +202,10 @@ def test_time_shift_blue_evidence(case, expected):
         source[:100, :width, 2] = -25
         draft = source.copy()
         draft[:100, :width, 2] = 0
-    assert time_shift(source, draft)['reason'] == expected
+    result = time_shift(source, draft)
+    assert result['reason'] == expected
+    if case in ('blue_under_arch', 'cool_wall'):
+        assert result['sky_fraction'] == 0
 
 
 @pytest.fixture
@@ -223,6 +241,28 @@ def test_dark_look_uses_cropped_candidate_on_both_draws(tmp_path, dark_edge_pair
     look = result['steps']['look']
     assert look['reframe']['verdict'] == 'REFRAMED'
     assert look['redraw_checks']['clipping']['black_fraction'] < .001
+
+
+@pytest.mark.parametrize('case,reason', [
+    ('b1_01', 'very dark original'),
+    ('b1_05', 'G hard failure: cannot align'),
+])
+def test_draw_2_without_candidate_reuses_checked_draw_1(tmp_path, case, reason):
+    source, previous, _ = real_g(case)
+    params = tmp_path / 'params.json'
+    params.write_text('{}')
+    draft = tmp_path / 'flat.png'
+    Image.new('RGB', (1024, 1024), (8, 8, 8)).save(draft)
+    result = run_pipeline(source, draft, params, tmp_path / 'out.png', tmp_path / 'r.json',
+                          '--g-direct', '--g-draw=2', f'--g-prev={previous}',
+                          '--redraw-reason=model:塔尖断裂')
+    assert result['verdict'] == f'DELIVER_LOOK ({reason})'
+    steps = result['steps']
+    if case == 'b1_01':
+        assert steps['look_failed_draw_2']['g_used'] == draft.name
+        assert steps['look_failed_draw_2']['verdict'].startswith('FAILED:')
+    assert steps['look']['g_used'] == previous.name and steps['look']['g_used_draw'] == 1
+    assert not any(check['reason'] for check in steps['look']['redraw_checks'].values())
 
 
 def test_scene_failure_look_candidate_checked_after_transfer(tmp_path, monkeypatch, dark_edge_pair):
@@ -293,6 +333,34 @@ def test_fallback_excludes_measured_bad_previous_without_reason(tmp_path, monkey
     assert 'redraw_reason' not in run['summary']
 
 
+def test_previous_draft_recheck_stops_before_final_render(tmp_path, monkeypatch):
+    before, _ = sample('new_black')
+    source, draft = (tmp_path / name for name in ('o.png', 'g.png'))
+    Image.fromarray(before).save(source)
+    Image.fromarray(before).save(draft)
+    monkeypatch.setattr(g_first, 'align_g', lambda before, after: (after, {'ok': True}))
+    tool, save = g_first.tool, g_first.save_png
+
+    def scene_tool(name, *args):
+        if name == 'check_g_output.py':
+            pytest.fail('a clean eligibility recheck must skip the duplicate scene check')
+        return tool(name, *args)
+
+    def save_intermediate(pixels, path):
+        assert path.name != 'candidate.png'
+        return save(pixels, path)
+
+    def reject_physics(*_):
+        pytest.fail('eligibility recheck must skip final physics')
+
+    monkeypatch.setattr(g_first, 'tool', scene_tool)
+    monkeypatch.setattr(g_first, 'save_png', save_intermediate)
+    monkeypatch.setattr(g_first, 'physics', reject_physics)
+    run = g_first.run(source, draft, {}, None, draw=2)
+    assert run['verdict'] == 'CHECKED_G_DIRECT' and run['output'] is None
+    assert not any(check['reason'] for check in run['steps']['g_first']['redraw_checks'].values())
+
+
 def test_skill_redraw_and_crop_contract():
     package = ROOT / 'photographic-studio'
     skill = (package / 'SKILL.md').read_text(encoding='utf-8')
@@ -305,6 +373,8 @@ def test_skill_redraw_and_crop_contract():
         assert '检查范围' in docs and '最小' in docs and '总框' in docs and '放弃' in docs
         assert '必裁框' in docs and '候选' in docs
     assert '最多两个' not in refs
+    assert '没有必裁框时和原图比较' in skill
+    assert '否则保留必裁框' in skill
 
 
 @pytest.fixture(scope='session')

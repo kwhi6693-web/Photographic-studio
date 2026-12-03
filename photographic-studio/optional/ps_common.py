@@ -19,7 +19,7 @@ def daylight_sky(L):
     return bool((L[: h // 2] > 75).mean() >= 0.08)
 
 
-def sky_mask(L, gaps=False, candidate=None):
+def sky_mask(L, gaps=False, candidate=None, *, expand_candidate=True):
     """v1.2.7: the bright, smooth sky connected to the top edge (overcast or pale sky; from L* alone; rough). Found on a
     small copy by flooding from the top row through bright, untextured pixels, so overhanging branches at the top and
     trees in front do not stop it, and a white wall lower down that does not touch the sky is not taken for it."""
@@ -49,8 +49,9 @@ def sky_mask(L, gaps=False, candidate=None):
     if candidate is not None:
         # Revisit the sky side of mixed cells that were discarded by the
         # coarsened flood, without extending the mask to a fixed row.
-        adjacent = blur(out.astype(np.float32), 3 * k) > 0.03
-        out |= candidate & adjacent
+        if expand_candidate:
+            adjacent = blur(out.astype(np.float32), 3 * k) > 0.03
+            out |= candidate & adjacent
         if gaps and out.any():
             # Reconnect guarded pockets in rows known to contain sky;
             # this is for per-pixel grade protection, not for transferring

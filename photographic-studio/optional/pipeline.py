@@ -29,7 +29,7 @@ v1.6.5 receipt summary: every receipt gets a "summary" block (added; no existing
 v1.6.6: pass genre to both look-route entries for night-aware transfer and enforce the shared crop limits.
 Deterministic; never asks; does not call G.
 """
-import json, subprocess, sys, tempfile
+import json, subprocess, sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -149,7 +149,7 @@ def main():
 
     if '--quick-n' in sys.argv:
         return deliver_quick_n(None)
-    def deliver_look(drafts, reason):
+    def deliver_look(drafts, reason, *, used_draw=None):
         # v1.6.3: the original's pixels with G's light and colour; None when it cannot be done
         from look_route import run as look
         steps = look(src, drafts, params, out, reason, genre=genre)
@@ -157,6 +157,8 @@ def main():
         if steps.get('verdict') != 'DELIVER_LOOK':
             Path(out).unlink(missing_ok=True)
             return None
+        if used_draw is not None:
+            steps['g_used_draw'] = used_draw
         rec['output'] = str(out)
         rec['verdict'] = f'DELIVER_LOOK ({reason})'
         return emit()
@@ -196,6 +198,17 @@ def main():
                         rec['next'].append(HINT)
                         return request_redraw('REDRAW_G: ' + failure)
                     return deliver_quick_n('look candidate: ' + failure)
+                previous = opt.get('g-prev')
+                if draw == 2 and previous and Path(previous).is_file() and Path(previous).resolve() != Path(g).resolve():
+                    # A transfer error left no candidate. The previous draft can
+                    # still supply a separately checked look.
+                    rec['steps']['look_failed_draw_2'] = rec['steps']['look']
+                    done = deliver_look([previous], why, used_draw=1)
+                    if done is not None:
+                        return done
+                    failure = rec['steps']['look'].get('objective_failure')
+                    if failure:
+                        return deliver_quick_n('look candidate: ' + failure)
         try:
             trial = run(src, g, params, out, genre, skip_reason=skip_reason,
                         ghost_residual_limit_cli=cli_limit, direct=direct, draw=draw)
@@ -213,18 +226,24 @@ def main():
             if skip_reason is None and not objective_failure and not rec['steps'].get('look'):
                 previous = opt.get('g-prev')
                 drafts = [g]
+                used_draw = None
                 if draw == 2 and previous and Path(previous).is_file():
                     # Recheck the previous draft as G-direct would have done. The CLI
                     # reason is optional and is only used for the receipt.
-                    with tempfile.TemporaryDirectory() as folder:
-                        prior = run(src, previous, params, Path(folder) / 'previous.png', genre,
-                                    ghost_residual_limit_cli=cli_limit, direct=direct, draw=2)
-                    prior_failure = prior['steps']['g_first'].get('objective_failure')
+                    prior = run(src, previous, params, None, genre,
+                                ghost_residual_limit_cli=cli_limit, direct=direct, draw=2)
+                    prior_steps = prior['steps']['g_first']
+                    prior_failure = prior_steps.get('objective_failure')
                     if prior_failure:
                         rec['steps']['look_excluded_drafts'] = [{'g': Path(previous).name, 'reason': prior_failure}]
+                    elif trial['verdict'] == 'FALLBACK: cannot align' and prior_steps['align']['ok']:
+                        # The current draft already failed the same registration
+                        # used by look selection. Only the previous one is viable.
+                        drafts = [previous]
+                        used_draw = 1
                     else:
                         drafts.insert(0, previous)
-                done = deliver_look(drafts, reason)
+                done = deliver_look(drafts, reason, used_draw=used_draw)
                 if done is not None:
                     return done
                 look_failure = rec['steps']['look'].get('objective_failure')
