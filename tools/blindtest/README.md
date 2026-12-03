@@ -69,3 +69,11 @@ python3 tools/blindtest/score.py --run blindtest_data/runs/<run> --answers batch
 ## OpenCV
 
 `tone` 模式对齐不同画框需要 OpenCV（`opencv-python-headless`）。没有 OpenCV 时，接受同尺寸或同比例的版本。同比例会缩放到同尺寸并假定画框一致，其他照片会被跳过并提示。`full` 模式可在两种环境中使用。
+
+### 对比两批运行回执
+
+```bash
+python3 tools/blindtest/compare_runs.py blindtest_data/run_A blindtest_data/run_B
+```
+
+输入为两个目录，把 `A_1_receipt.json`、`B_1_receipt.json` 之类的回执放在各自目录下。工具按数字配对，只向终端输出 Markdown 表格。使用稿次表示成片实际用到的 G 稿，G 调用计数包括补抽但最终走 N 的运行；第 2 稿比例以已知使用稿次的成片为分母，另报发生补抽的比例。缺失或无法确定的指标单独显示，并排除在对应分母外。

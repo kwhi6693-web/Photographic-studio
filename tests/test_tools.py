@@ -9,8 +9,8 @@ def test_selfcheck_reports_all_tools_runnable():
     # v1.2.9: without OpenCV only text restore and texture blend cannot run (cvlite stands in for the rest)
     need_cv = {'text_restore.py', 'texture_blend.py'} if r['modules']['cv2'] is None else set()
     assert all(v for k, v in r['tools'].items() if k not in need_cv), r['tools']
-    # v1.6.2 (approved 2026-11-26): exposure_recovery.py and the other v1.4-route tools left the package for legacy/v1.4
-    assert set(r['tools']) | {'ps_common.py', 'selfcheck.py', 'cvlite.py'} == {p.name for p in TOOLS.glob('*.py')}
+    helpers = {'ps_common.py', 'selfcheck.py', 'cvlite.py', 'redraw_checks.py'}
+    assert set(r['tools']) | helpers == {p.name for p in TOOLS.glob('*.py')}
 
 
 def test_legacy_selfcheck_reports_all_tools_runnable():

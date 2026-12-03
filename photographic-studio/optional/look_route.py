@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Photographic Studio v1.6.3 - look route: every output pixel is the ORIGINAL's, re-toned with G's light and colour
+"""Photographic Studio v1.6.7 - look route: every output pixel is the ORIGINAL's, re-toned with G's light and colour
 (look_transfer.py), then the brief's crop and highlight trim. Nothing G drew reaches the photo.
 Used by pipeline.py --g-direct, never by hand:
-  * straight after G draw 1 when the original is very dark (median L* < 15 and more than 60 % of the frame below
+  * straight after either G draw when the original is very dark (median L* < 15 and more than 60 % of the frame below
     L* 20 - the same test as quick_n.py's underexposed branch) or the keep boxes cover more than 40 % of the frame
     (an exhibit that fills the picture: G direct would paste most of it back anyway);
   * when G direct fails for good (draw 2, or any other hard failure), before quick N.
@@ -22,6 +22,7 @@ import numpy as np
 from ps_common import load_rgb, save_png, srgb_to_lab, lin_to_lab, lab_to_lin, to_linear, to_srgb
 from pipeline import reframe_args, tool
 from quick_n import MIN_AREA, MIN_LONG_SIDE
+from redraw_checks import check_candidate
 
 DARK_MEDIAN, DARK_L, DARK_SHARE = 15.0, 20.0, 0.60
 KEEP_AREA_MAX = 0.40
@@ -98,6 +99,8 @@ def run(source, drafts, params, output, reason, genre=None):
     chosen, scores = pick(source, drafts)
     steps['draft_scores'] = scores
     steps['g_used'] = Path(chosen).name
+    if len(drafts) > 1:
+        steps['g_used_index'] = drafts.index(chosen)
     with tempfile.TemporaryDirectory() as folder_name:
         folder = Path(folder_name)
         looked = folder / 'look.png'
@@ -135,7 +138,12 @@ def run(source, drafts, params, output, reason, genre=None):
                 if area < MIN_AREA or max(width, height) < MIN_LONG_SIDE:
                     steps['reframe']['verdict'] = 'SKIPPED_TOO_TIGHT: delivered uncropped'
                 else:
-                    current = framed
+                    source_framed = folder / 'source_framed.png'
+                    original_frame = tool('reframe.py', source_grid, source_framed, *geometry)
+                    if original_frame.get('output_size') != frame['output_size'] or not source_framed.exists():
+                        steps['verdict'] = 'FAILED: cannot match the source crop'
+                        return steps
+                    current, source_grid = framed, source_framed
         else:
             steps['reframe'] = {'verdict': 'NO_REFRAME'}
         trimmed = folder / 'trimmed.png'
@@ -143,7 +151,13 @@ def run(source, drafts, params, output, reason, genre=None):
         steps['n_trim'] = {'verdict': trim.get('verdict')}
         if str(trim.get('verdict', '')).startswith('PASS') and trimmed.exists():
             current = trimmed
-        save_png(load_rgb(current), output)
+        protected = load_rgb(current)
+        steps['redraw_checks'], failure = check_candidate(load_rgb(source_grid), protected, genre)
+        if failure:
+            steps['objective_failure'] = failure
+            steps['verdict'] = 'FAILED: ' + failure
+            return steps
+        save_png(protected, output)
     steps['verdict'] = 'DELIVER_LOOK'
     return steps
 

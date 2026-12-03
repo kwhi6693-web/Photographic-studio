@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Photographic Studio v1.4.0 - deterministic, non-generative N trim after G: a highlight shoulder only.
+"""Photographic Studio v1.6.7 - deterministic, non-generative N trim after G: a highlight shoulder only.
 Usage: python3 -I n_trim.py INPUT_IMAGE OUTPUT_PNG [RECEIPT_JSON] [--force]
 Runs only when the input has clipping overshoot (any channel == 255 on more than 0.1% of pixels).
 Otherwise prints verdict SKIP, writes NO output image: deliver the INPUT. --force overrides.
@@ -109,7 +109,7 @@ def main():
                    else 'FAIL: deliver the INPUT image',
         'environment': {'python': platform.python_version(), 'pillow': Image.__version__,
                         'numpy': np.__version__, 'opencv': getattr(cv2, '__version__', '?')},
-        'tool': 'n_trim.py v1.4.0 (highlight shoulder only)',
+        'tool': 'n_trim.py v1.6.7 (highlight shoulder only)',
     }
     text = json.dumps(report, ensure_ascii=False, indent=2)
     if receipt:

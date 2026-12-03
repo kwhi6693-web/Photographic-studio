@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Photographic Studio v1.4.1 - look transfer: every output pixel is the ORIGINAL photo's pixel,
+"""Photographic Studio v1.6.7 - look transfer: every output pixel is the ORIGINAL photo's pixel,
 re-toned with the light and colour of the generative result G. Nothing G drew is kept, so no AI texture.
 Usage: python3 look_transfer.py SOURCE G_OUTPUT OUT_PNG [RECEIPT_JSON] [--strength 0..1] [--local 0..1] [--no-sky-trend] [--no-shadow-clamp] [--night] [--pale-sky-mask]
 Output has the SOURCE's size and framing. Deterministic. Needs numpy, Pillow, OpenCV.
@@ -203,7 +203,7 @@ def main():
     strength = min(max(opt.get('--strength', 1.0), 0), 1); local = min(max(opt.get('--local', 1.0), 0), 1)
     src, g = load_rgb(src_p), load_rgb(g_p)
     hs, ws = src.shape[:2]; hg, wg = g.shape[:2]
-    rec = {'tool': 'look_transfer.py v1.4.0 (deterministic; output pixels are the source photo, re-toned)',
+    rec = {'tool': 'look_transfer.py v1.6.7 (deterministic; output pixels are the source photo, re-toned)',
            'source': {'file': Path(src_p).name, 'sha256': sha256(src_p), 'size': [ws, hs]}, 'g': {'file': Path(g_p).name, 'sha256': sha256(g_p), 'size': [wg, hg]},
            'params': {'strength': strength, 'local': local}, 'flags': [], 'stop_reasons': []}
     H, inl = register(src, g); rec['registration_inliers'] = inl

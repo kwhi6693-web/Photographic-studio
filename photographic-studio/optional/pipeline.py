@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Photographic Studio v1.6.6 - pipeline: everything after the G call, in one command.
-Usage: python3 pipeline.py SOURCE G_OUTPUT PARAMS_JSON OUT_PNG [RECEIPT_JSON] --g-direct [--g-draw=2 --g-prev=G1] [--genre=museum|night]
+"""Photographic Studio v1.6.7 - pipeline: everything after the G call, in one command.
+Usage: python3 pipeline.py SOURCE G_OUTPUT PARAMS_JSON OUT_PNG [RECEIPT_JSON] --g-direct [--g-draw=2 --g-prev=G1 --redraw-reason=code:REASON] [--genre=museum|night]
        python3 pipeline.py SOURCE SOURCE PARAMS_JSON OUT_PNG [RECEIPT_JSON] --quick-n
   SOURCE      the original photo;  G_OUTPUT  the host's generative edit (SOURCE / --no-g when there is no G)
   PARAMS_JSON the reading's parameters: "keep", "moves", optionally "key_light" and
@@ -8,17 +8,17 @@ Usage: python3 pipeline.py SOURCE G_OUTPUT PARAMS_JSON OUT_PNG [RECEIPT_JSON] --
                           "allow_aspect_change": true}   - the chosen crop (reframe_rules.md)
   --g-direct  main route ("修"): G's own pixels with keep restore, read-only sentinels, reframe (keeps >= 75 % of the
               frame and a long side >= 1000 px, else delivered uncropped) and highlight trim. Only hard failures
-              count: a scene mismatch (collage, new framing) or no alignment in draw 1 stops with REDRAW_G (call G
-              once more, rerun with --g-draw=2); draw 2 failing, or any other hard failure (unreadable input, museum
-              without keep, failed restore or reframe), delivers quick N in the same command. Colour ratio and
-              physics are report-only. (--ghost-residual-limit=F only changes the reported ghost check)
+              count. A first draft with scene mismatch, alignment failure, time shift or new clipping requests draw 2.
+              A second draft with time shift or new clipping goes directly to quick N. Other hard failures retain the
+              look fallback. Colour drift, sentinels and physics are report-only.
+              (--ghost-residual-limit=F only changes the reported ghost check)
   --quick-n   non-generative / strictly faithful, or no G: quick_n.py, a few seconds.
 v1.6.3 look route (look_route.py: the original's pixels re-toned with G's light and colour, then crop and trim):
-  * draw 1 of a very dark original (median L* < 15, > 60 % below L* 20) or one whose keep boxes cover > 40 % of the
-    frame goes straight to it (no G direct, no second draw) - computed here, never judged by eye;
-  * when G direct fails for good (draw 2 or another hard failure) it is tried before quick N; with --g-prev=G1 on
-    draw 2 it uses whichever draft has the lower texture sentinel.
-  Verdict DELIVER_LOOK; label "原片像素 + G 光色". Only if it fails (G cannot be aligned at all) does quick N follow.
+  * either draw of a very dark original (median L* < 15, > 60 % below L* 20) or one whose keep boxes cover > 40 % of the
+    frame tries the look route first; the finished candidate is checked after crop and highlight protection;
+  * on other hard G-direct failures it is tried before quick N; with --g-prev=G1 on
+    draw 2 it uses whichever eligible draft has the lower texture sentinel.
+  Verdict DELIVER_LOOK; label "原片像素 + G 光色". A rejected look candidate is never delivered.
 v1.6.2: the v1.4 default route (no flag: finish.py -> settle.py -> harmonize.py ...) and its options (--g-drift,
 --lt-opts, --texture, --settled) were removed from the package; the scripts are archived in the repository's
 legacy/v1.4 folder. Results of --g-direct and --quick-n are unchanged (checked pixel by pixel on the regression set).
@@ -33,7 +33,7 @@ import json, subprocess, sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-SKILL_VERSION = 'v1.6.6'
+SKILL_VERSION = 'v1.6.7'
 LABELS = (('DELIVER_LOOK', '原片像素 + G 光色'), ('DELIVER_QUICK_N', 'N 直出'), ('DELIVER', 'G 直出 + 细节贴回'))
 
 
@@ -117,12 +117,26 @@ def main():
     g_draw_opt = opt.get('g-draw')
     g_draw = int(g_draw_opt) if g_draw_opt in ('1', '2') else None
 
+    redraw_reason = opt.get('redraw-reason')
+    if redraw_reason is not None:
+        kind, _, detail = redraw_reason.partition(':')
+        if mode != 'g-direct' or g_draw != 2 or kind not in ('code', 'model') or not detail.strip():
+            sys.exit('pipeline.py: --redraw-reason requires --g-direct --g-draw=2 and code:<reason> or model:<location>')
+
     def emit():
         rec['summary'] = summary(rec, src, out, mode, g_draw)
+        if redraw_reason is not None:
+            rec['summary']['redraw_reason'] = redraw_reason
         text = json.dumps(rec, ensure_ascii=False, indent=1)
         if rec_p: Path(rec_p).write_text(text, encoding='utf-8')
         print(text)
         return 0
+
+    def request_redraw(verdict):
+        Path(out).unlink(missing_ok=True)
+        rec['output'] = None
+        rec['verdict'] = verdict + ' | NEXT: ' + ' / '.join(rec['next'])
+        return emit()
 
     def deliver_quick_n(reason):
         # v1.5.0: the fast non-generative safety net (seconds, not the legacy default route's minutes)
@@ -135,7 +149,7 @@ def main():
 
     if '--quick-n' in sys.argv:
         return deliver_quick_n(None)
-    def deliver_look(drafts, reason):
+    def deliver_look(drafts, reason, *, used_draw=None):
         # v1.6.3: the original's pixels with G's light and colour; None when it cannot be done
         from look_route import run as look
         steps = look(src, drafts, params, out, reason, genre=genre)
@@ -143,6 +157,8 @@ def main():
         if steps.get('verdict') != 'DELIVER_LOOK':
             Path(out).unlink(missing_ok=True)
             return None
+        if used_draw is not None:
+            steps['g_used_draw'] = used_draw
         rec['output'] = str(out)
         rec['verdict'] = f'DELIVER_LOOK ({reason})'
         return emit()
@@ -153,6 +169,7 @@ def main():
                  "repository's legacy/v1.4 folder.")
     if direct:
         from g_first import resolve_ghost_limit, run
+        from redraw_checks import HINT
 
         skip_reason = None
         if '--no-g' in sys.argv or Path(src).resolve() == Path(g).resolve():
@@ -166,7 +183,7 @@ def main():
             resolve_ghost_limit(params, cli_limit)   # v1.6.3 fix: bad options fail before the look route as well
         except ValueError as exc:
             sys.exit(f'pipeline.py: {exc}')
-        if skip_reason is None and draw == 1:
+        if skip_reason is None:
             from look_route import triggers
             from keep_regions import regions_of
             rule = rec['steps']['look_trigger'] = triggers(src, regions_of(params))
@@ -175,6 +192,23 @@ def main():
                 done = deliver_look([g], why)
                 if done is not None:
                     return done
+                failure = rec['steps']['look'].get('objective_failure')
+                if failure:
+                    if draw == 1:
+                        rec['next'].append(HINT)
+                        return request_redraw('REDRAW_G: ' + failure)
+                    return deliver_quick_n('look candidate: ' + failure)
+                previous = opt.get('g-prev')
+                if draw == 2 and previous and Path(previous).is_file() and Path(previous).resolve() != Path(g).resolve():
+                    # A transfer error left no candidate. The previous draft can
+                    # still supply a separately checked look.
+                    rec['steps']['look_failed_draw_2'] = rec['steps']['look']
+                    done = deliver_look([previous], why, used_draw=1)
+                    if done is not None:
+                        return done
+                    failure = rec['steps']['look'].get('objective_failure')
+                    if failure:
+                        return deliver_quick_n('look candidate: ' + failure)
         try:
             trial = run(src, g, params, out, genre, skip_reason=skip_reason,
                         ghost_residual_limit_cli=cli_limit, direct=direct, draw=draw)
@@ -183,19 +217,38 @@ def main():
         rec['steps'].update(trial['steps'])
         rec['next'].extend(trial['next'])
         if trial['verdict'].startswith('REDRAW_G'):
-            Path(out).unlink(missing_ok=True)
-            rec['output'] = None
-            rec['verdict'] = trial['verdict'] + ' | NEXT: ' + ' / '.join(rec['next'])
-            return emit()
+            return request_redraw(trial['verdict'])
         if trial['verdict'].startswith('FALLBACK'):
             # v1.5.0: a hard G failure delivers quick N in the same command (a few seconds)
             Path(out).unlink(missing_ok=True)
             reason = 'G hard failure: ' + trial['verdict'].removeprefix('FALLBACK: ')
-            if skip_reason is None and not rec['steps'].get('look'):
-                drafts = ([opt['g-prev']] if opt.get('g-prev') and Path(opt['g-prev']).exists() else []) + [g]
-                done = deliver_look(drafts, reason)
+            objective_failure = rec['steps']['g_first'].get('objective_failure')
+            if skip_reason is None and not objective_failure and not rec['steps'].get('look'):
+                previous = opt.get('g-prev')
+                drafts = [g]
+                used_draw = None
+                if draw == 2 and previous and Path(previous).is_file():
+                    # Recheck the previous draft as G-direct would have done. The CLI
+                    # reason is optional and is only used for the receipt.
+                    prior = run(src, previous, params, None, genre,
+                                ghost_residual_limit_cli=cli_limit, direct=direct, draw=2)
+                    prior_steps = prior['steps']['g_first']
+                    prior_failure = prior_steps.get('objective_failure')
+                    if prior_failure:
+                        rec['steps']['look_excluded_drafts'] = [{'g': Path(previous).name, 'reason': prior_failure}]
+                    elif trial['verdict'] == 'FALLBACK: cannot align' and prior_steps['align']['ok']:
+                        # The current draft already failed the same registration
+                        # used by look selection. Only the previous one is viable.
+                        drafts = [previous]
+                        used_draw = 1
+                    else:
+                        drafts.insert(0, previous)
+                done = deliver_look(drafts, reason, used_draw=used_draw)
                 if done is not None:
                     return done
+                look_failure = rec['steps']['look'].get('objective_failure')
+                if look_failure:
+                    reason = 'look candidate: ' + look_failure
             return deliver_quick_n(reason)
         if trial['verdict'] in ('DELIVER_G_FIRST', 'DELIVER_G_DIRECT'):
             rec['output'] = str(out)

@@ -35,7 +35,7 @@ def test_g_direct_summary_is_complete_and_true(tmp_path):
     assert OLD_TOP <= set(result) and set(result) - OLD_TOP == {'summary'}
     s = result['summary']
     assert set(s) == SUMMARY
-    assert s['skill_version'] == 'v1.6.6' and s['mode'] == 'g-direct' and s['g_draw'] == 1
+    assert s['skill_version'] == 'v1.6.7' and s['mode'] == 'g-direct' and s['g_draw'] == 1
     assert s['status'] == 'DELIVER' and s['label'].startswith('G 直出 + 细节贴回')
     assert s['source_file'] == source.name and s['source_size'] == size(source)
     assert s['output_exists'] and s['output_size'] == size(out)

@@ -22,6 +22,10 @@ The tools are run unmodified, each as its own process, the way an agent runs the
 | `test_selfcheck.py` | `selfcheck.py` lists only the libraries the tools need |
 | `test_real.py` | The same questions on the owner's ten real photos (`fixtures/real/`), including the originals of all six taste samples; every defect tested there was first judged by eye. It also feeds the six approved finals in as G and requires that the glow check stays quiet on them |
 
+## v1.6.7 pixel compatibility
+
+The pixel regression fetches the v1.6.6 tag at depth 1 in a temporary Git repository and verifies its pinned commit before running it. The real-fixture false-positive test is independent of that baseline. When a later PR intentionally changes output pixels, list the affected fixtures and expected changes in the PR and explicitly update the pixel baseline.
+
 ## Known gaps
 
 Shown as `xfail` in the test output. They are recorded, not fixed: changing a threshold must be shown not to make

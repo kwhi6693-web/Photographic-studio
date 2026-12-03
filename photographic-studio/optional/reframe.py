@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Photographic Studio v1.0.9 - geometric reframing (non-generative; crop / straighten / perspective).
+"""Photographic Studio v1.6.7 - geometric reframing (non-generative; crop / straighten / perspective).
 
 Usage:
   python3 reframe.py INPUT OUTPUT.png [--rotate DEG] [--persp x1,y1,x2,y2,x3,y3,x4,y4]
@@ -105,7 +105,7 @@ def main():
     if min(Wo, Ho) < 900: warn.append(f'short edge {min(Wo, Ho)} px < 900: detail may look soft at full view; crop less if the subject allows')
     if abs(Wo / Ho - W0 / H0) > 0.01: warn.append('aspect changed from source')
     Image.fromarray(np.ascontiguousarray(cur)).save(a.out, format='PNG', icc_profile=ImageCms.ImageCmsProfile(SRGB).tobytes())
-    log = {'tool': 'reframe.py (Photographic Studio v1.0.9)', 'source_sha256': sha256(a.inp), 'output_sha256': sha256(a.out),
+    log = {'tool': 'reframe.py (Photographic Studio v1.6.7)', 'source_sha256': sha256(a.inp), 'output_sha256': sha256(a.out),
            'source_size': [W0, H0], 'output_size': [Wo, Ho], 'params': params,
            'area_retained': round(area, 4), 'aspect_source': round(W0 / H0, 4), 'aspect_output': round(Wo / Ho, 4),
            'resampling': 'Lanczos (persp/rotate), integer crop', 'generative': False, 'warnings': warn}

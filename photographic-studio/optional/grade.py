@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Photographic Studio v1.4.0 - N as a directed, deterministic grading tool ("the hands that follow the brief").
+"""Photographic Studio v1.6.7 - N as a directed, deterministic grading tool ("the hands that follow the brief").
 Usage: python3 -I grade.py INPUT_IMAGE OUTPUT_PNG PARAMS_JSON [RECEIPT_JSON]
 Pure numpy + Pillow. No generative step, no resampling, no sharpening of fine detail, no added texture:
 every output pixel is a tone/colour function of the input pixel and its smooth neighbourhood.
@@ -640,7 +640,7 @@ def main(inp, out, params_path, receipt=None):
     if m['clipped_white_out'] > max(m['clipped_white_in'], 0.001) * 1.5: flags.append('NEW_HIGHLIGHT_CLIPPING')
     if m['clipped_black_out'] > max(m['clipped_black_in'], 0.002) * 2: flags.append('NEW_SHADOW_CLIPPING')
     if clamps: flags.append('PARAMS_CLAMPED')
-    rec = {'tool': 'grade.py v1.4.0 (deterministic, non-generative)', 'input': {'file': Path(inp).name, 'sha256': sha256(inp), 'size': [w, h]},
+    rec = {'tool': 'grade.py v1.6.7 (deterministic, non-generative)', 'input': {'file': Path(inp).name, 'sha256': sha256(inp), 'size': [w, h]},
            'output': {'file': Path(out).name, 'sha256': sha256(out), 'size': [w, h]}, 'params_used': used, 'clamped': clamps, 'measurements': m, 'flags': flags,
            'verdict': 'DONE' + (' | FLAGS: ' + '; '.join(flags) if flags else '') + ' - judge by eye against the brief'}
     text = json.dumps(rec, ensure_ascii=False, indent=1)

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Photographic Studio v1.6.2 - start-up self check. Usage: python3 selfcheck.py   (no -I: it can hide a user-installed OpenCV)
+"""Photographic Studio v1.6.7 - start-up self check. Usage: python3 selfcheck.py   (no -I: it can hide a user-installed OpenCV)
 Reports which tools of this package can run here and the suggested capability tier (see references/capability_tiers.md).
 It cannot see whether the host has an image-editing tool: the agent answers that part itself.
 v1.6.2: lists only the tools left in the package (the v1.4 route is archived in the repository's legacy/v1.4).

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Photographic Studio v1.6.3 - quick N: the fast, non-generative safety net.
+"""Photographic Studio v1.6.7 - quick N: the fast, non-generative safety net.
 Usage: python3 quick_n.py ORIGINAL PARAMS_JSON OUTPUT_PNG [RECEIPT_JSON]
 
 Used when the user asks for non-generative / strictly faithful editing, when there is no G, or when both G draws
@@ -101,7 +101,7 @@ def lift_underexposed(rgb, key_box=None):
 
 
 def run(source, params, output):
-    steps = {'tool': 'quick_n.py v1.6.3', 'grade': None, 'reframe': {'verdict': 'NO_REFRAME'},
+    steps = {'tool': 'quick_n.py v1.6.7', 'grade': None, 'reframe': {'verdict': 'NO_REFRAME'},
              'n_trim': {'verdict': 'NOT_RUN'}}
     with tempfile.TemporaryDirectory() as name:
         folder = Path(name)

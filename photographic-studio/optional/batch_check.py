@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Photographic Studio v1.6.5 - batch check: count the photos at the start of a batch, check every delivery at the end.
+"""Photographic Studio v1.6.7 - batch check: count the photos at the start of a batch, check every delivery at the end.
 Usage (only when one message brings 2 or more photos):
   python3 batch_check.py start BATCH.json N ORIGINAL_1 ORIGINAL_2 ...
       N = how many photos the user's message holds (counted by the model); then the original files found in the
@@ -20,7 +20,7 @@ The model passes the "lines" on honestly before its final reply; a non-OK photo 
 import json, sys
 from pathlib import Path
 
-TOOL = 'batch_check.py v1.6.5'
+TOOL = 'batch_check.py v1.6.7'
 TEXT = {
     'OK': '已交付',
     'OK_WITH_GAPS': '已交付，回执缺字段：{gaps}',

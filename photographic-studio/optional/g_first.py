@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Experimental G-first route. The caller owns the legacy fallback."""
+"""Photographic Studio v1.6.7 - registered G-direct route."""
 import argparse
 import json
 import shutil
@@ -11,21 +11,19 @@ from PIL import Image
 
 from keep_regions import regions_of
 import sentinel
+import redraw_checks
 from look_transfer import cv2, register
 from pipeline import reframe_args, tool
 from ps_common import blur, box, load_rgb, save_png, sky_mask, srgb_to_lab
 
 SERIOUS_PHYSICS = frozenset(('halo', 'ghost_edges', 'sky_glow', 'tone_order', 'spotlight_glow'))
-# v1.5.0 --g-direct: G's own pixels are the photo. Only hard failures stop it: scene mismatch (collage, new framing)
-# or no alignment ask for a second draw; in draw 2, or for any other hard failure (unreadable input, museum without
-# keep, failed restore or reframe), pipeline.py delivers quick N instead. Colour ratio, physics and confidence are
-# report-only (2026-11-26: the 1.65x ratio and physics false alarms rejected every good first draw on grey photos,
-# and the "no richer than the original" redraw prompt made every second draw greyer than the original).
 REDRAW_HINTS = {
+    'time_shift:': redraw_checks.HINT,
+    'clipping:': redraw_checks.HINT,
     'scene correspondence': '补抽第 2 张 G（只给这一张原片；提示词写明：只输出一张照片，构图与原片完全相同，不要拼图、多格、并排），'
-                            '再用 --g-direct --g-draw=2 重跑。',
+                            '再用 --g-direct --g-draw=2 --g-prev=第1张G的文件 --redraw-reason=code:<原因> 重跑。',
     'cannot align': '补抽第 2 张 G（只给这一张原片；提示词写明：只输出一张照片，构图与原片完全相同，不要拼图、多格、并排），'
-                    '再用 --g-direct --g-draw=2 重跑。',
+                    '再用 --g-direct --g-draw=2 --g-prev=第1张G的文件 --redraw-reason=code:<原因> 重跑。',
 }
 QUICK_N = 'G 有硬故障，这张由快速 N 直出交付（几秒、不用 G 的像素，效果弱于 G）。'
 REFRAME_MIN_AREA = 0.75       # v1.5.0: a crop keeps at least 75 % of the frame
@@ -248,26 +246,17 @@ def resolve_ghost_limit(params, cli_value=None):
 def run(source, generated, params, output, genre=None, *, confidence_fallback_area=None,
         darkening_thresholds=(None, None), skip_reason=None, ghost_residual_limit_cli=None,
         direct=True, draw=1):
-    """Return the light-route receipt. dL gates stay unset pending fixture review.
+    """Process a registered G draft. Only the first draft can request a redraw.
 
-    direct (v1.4.4, --g-direct): no texture blend; low-confidence and darkening stay report-only; a serious
-    optical problem in draw 1 returns REDRAW_G (no output, no fallback) and in draw 2 falls back. Hard
-    fallbacks stay: unreadable input, no alignment, scene mismatch, non-sky chroma over 1.65x, museum
-    without keep, failed restore or reframe.
-    v1.5.0: in direct mode only hard failures count: scene mismatch / no alignment ask for draw 2 (REDRAW_G), any
-    other hard failure or draw 2 failing returns FALLBACK (pipeline.py then delivers quick N). The G physics
-    precheck and the confidence check are skipped; colour drift and the final physics check are report-only; a
-    crop that keeps < 75 % of the frame or leaves the long side < 1000 px is skipped (reported).
-    v1.4.6: in direct mode a scene mismatch, failed alignment or non-sky chroma over 1.65x in draw 1 asks for
-    one more G (REDRAW_G with the prompt fix) instead of falling back; an aspect change after successful
-    alignment is no longer flagged.
-    v1.4.5: in direct mode keep restore always uses keep_regions content mode (same result with or without
-    OpenCV; never stops on a per-box match score), and optical problems are judged only by the final check,
-    after keep restore has replaced what G broke; the pre-restore physics result is reported only.
-    v1.6.2: only the direct mode is left (the v1.4 g-first mode with texture blend and text_restore was removed)."""
+    A repeat of time shift or clipping is a hard failure on draw 2. The pipeline
+    handles delivery without reusing its light or colour. Sentinels, drift and
+    physics remain diagnostic, and the existing geometry and keep rules apply.
+    Pass output=None to recheck eligibility without rendering a final image.
+    """
     if not direct:
         raise ValueError('the non-direct g-first mode was removed in v1.6.2; use --g-direct')
     lite = getattr(cv2, 'LITE', False)
+    objective_only = output is None
     regions = regions_of(params)
     ghost_setting = resolve_ghost_limit(params, ghost_residual_limit_cli)
     ghost_residual_limit = ghost_setting['value']
@@ -297,7 +286,7 @@ def run(source, generated, params, output, genre=None, *, confidence_fallback_ar
 
     def finish(reason=None):
         hint = next((text for key, text in REDRAW_HINTS.items() if reason and key in reason), None)
-        if direct and hint and draw < 2:
+        if not objective_only and direct and hint and draw < 2:
             # v1.4.6: a failure a new draw can fix asks for one more G instead of falling back
             Path(output).unlink(missing_ok=True)
             verdict = f'REDRAW_G: {reason}'
@@ -305,12 +294,12 @@ def run(source, generated, params, output, genre=None, *, confidence_fallback_ar
             steps['next'].append(hint)
             return {'tool': 'g_first.py', 'steps': {'g_first': steps}, 'verdict': verdict,
                     'next': steps['next'], 'output': None}
-        verdict = f'FALLBACK: {reason}' if reason else 'DELIVER_G_DIRECT'
+        verdict = f'FALLBACK: {reason}' if reason else 'CHECKED_G_DIRECT' if objective_only else 'DELIVER_G_DIRECT'
         steps['verdict'] = verdict
         if reason:
             steps['next'].append(QUICK_N)
         return {'tool': 'g_first.py', 'steps': {'g_first': steps}, 'verdict': verdict,
-                'next': steps['next'], 'output': None if reason else str(output)}
+                'next': steps['next'], 'output': None if reason or objective_only else str(output)}
 
     if steps['museum_gate'] != 'pass':
         return finish('museum without keep')
@@ -322,13 +311,25 @@ def run(source, generated, params, output, genre=None, *, confidence_fallback_ar
         return finish('cannot read source or G')
     aligned, steps['align'] = align_g(original, draft)
     coverage = steps['align'].pop('_coverage', None)
-    # The raw-draft scene check is independent of our registration.
-    scene = tool('check_g_output.py', source, generated)
     precheck = steps['precheck']
-    precheck['check_g_output'].update({field: scene[field] for field in
-                                      ('verdict', 'structure_corr', 'orb_inliers',
-                                       'structure_corr_registered', 'aspect_ok', 'framing_warning')
-                                      if field in scene})
+
+    def check_scene():
+        scene = tool('check_g_output.py', source, generated)
+        precheck['check_g_output'].update({field: scene[field] for field in
+                                          ('verdict', 'structure_corr', 'orb_inliers',
+                                           'structure_corr_registered', 'aspect_ok', 'framing_warning')
+                                          if field in scene})
+        return scene.get('scene_correspondence_ok') is True
+
+    def confirm_objective_failure(reason):
+        # A clean audit cannot exclude a donor. Verify scene correspondence
+        # only before an audit would exclude it on a measured hard failure.
+        if objective_only and not check_scene():
+            return finish('precheck: scene correspondence')
+        steps['objective_failure'] = reason
+        return finish(reason)
+
+    scene_ok = objective_only or check_scene()
     if aligned is None:
         return finish('cannot align')
     report = precheck['check_g_output']
@@ -347,10 +348,10 @@ def run(source, generated, params, output, genre=None, *, confidence_fallback_ar
         save_png(aligned, current)
         precheck['physics_g'] = {'serious': None, 'hints': None, 'verdict': 'SKIPPED_G_DIRECT'}
         lab_source, lab_g = srgb_to_lab(original), srgb_to_lab(load_rgb(current))
-        sky = sky_mask(lab_source[..., 0])
         boxes = pixel_boxes(regions, original.shape)
-        precheck['drift'] = measure_drift(lab_source, lab_g, ~sky, darkening_thresholds)
-        if direct:
+        if not objective_only:
+            sky = sky_mask(lab_source[..., 0])
+            precheck['drift'] = measure_drift(lab_source, lab_g, ~sky, darkening_thresholds)
             # v1.6.0: read-only sentinels (texture redraw, invented shadow detail): report and ask for a look, never stop
             try:
                 precheck['sentinel'] = sentinel.measure(original, aligned, coverage)
@@ -359,12 +360,17 @@ def run(source, generated, params, output, genre=None, *, confidence_fallback_ar
         precheck['confidence'] = {'low_area_outside_keep': None, 'small_flags': [], 'verdict': 'SKIPPED_G_DIRECT'}
 
         failures = []
-        if scene.get('scene_correspondence_ok') is not True:
+        if not scene_ok:
             failures.append('scene correspondence')
         if precheck['drift']['verdict'].startswith('FALLBACK: '):
             precheck['drift']['verdict'] = 'REPORT: ' + precheck['drift']['verdict'].removeprefix('FALLBACK: ')
         if failures:
             return finish('precheck: ' + ', '.join(failures))
+        objective = steps['redraw_checks'] = {
+            'time_shift': redraw_checks.time_shift(lab_source, lab_g, coverage, genre),
+        }
+        if objective['time_shift']['reason']:
+            return confirm_objective_failure(objective['time_shift']['reason'])
         if direct and precheck.get('sentinel', {}).get('flags'):
             steps['next'].append(sentinel.recheck_note(precheck['sentinel']))
 
@@ -429,7 +435,13 @@ def run(source, generated, params, output, genre=None, *, confidence_fallback_ar
         # Use the exact bytes checked below. reframe's generated ICC profile
         # can carry a timestamp, so serialize the already-sRGB pixels without it.
         candidate = folder / 'candidate.png'
-        save_png(load_rgb(current), candidate)
+        protected = load_rgb(current)
+        reason = redraw_checks.measure_clipping(objective, load_rgb(source_grid), protected)
+        if reason:
+            return confirm_objective_failure(reason)
+        if objective_only:
+            return finish()
+        save_png(protected, candidate)
         final = steps['physics_final'] = physics(source_grid, candidate, ghost_residual_limit)
         final['verdict'] = 'REPORT_ONLY_G_DIRECT'
         shutil.copyfile(candidate, output)

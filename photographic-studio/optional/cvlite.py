@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Photographic Studio v1.2.9 - cvlite: the small part of OpenCV the tools use, in numpy + Pillow only.
+"""Photographic Studio v1.6.7 - cvlite: the small part of OpenCV the tools use, in numpy + Pillow only.
 Used automatically when OpenCV is not installed (2026-11-21: ChatGPT's sandbox has numpy and Pillow but no cv2, so
 the G route could not run). Every tool does `try: import cv2 / except ImportError: import cvlite as cv2`.
 
@@ -16,7 +16,7 @@ import numpy as np
 from PIL import Image
 
 LITE = True
-__version__ = 'cvlite-1.2.9 (numpy+Pillow)'
+__version__ = 'cvlite-1.6.7 (numpy+Pillow)'
 
 INTER_NEAREST, INTER_LINEAR, INTER_CUBIC, INTER_AREA, INTER_LANCZOS4 = 0, 1, 2, 3, 4
 WARP_INVERSE_MAP = 16
