@@ -13,6 +13,7 @@ import pytest
 
 import g_first
 import pipeline
+import sentinel
 from conftest import ROOT
 from ps_common import srgb_to_lab
 from redraw_checks import clipping, time_shift
@@ -72,6 +73,13 @@ def test_synthetic_on_first_and_second_draw(tmp_path, monkeypatch, defect):
     assert second['verdict'] == f'DELIVER_QUICK_N (G hard failure: {reason})'
     assert 'look' not in second['steps'] and out.is_file()
     assert second['summary']['redraw_reason'] == f'code:{reason}'
+
+
+def test_sentinel_note_only_records_diagnostics():
+    note = sentinel.recheck_note({'flags': ['TEXTURE', 'DARK_DETAIL'], 'texture_ratio': 1.6,
+                                  'texture_where': '左上', 'dark_detail_ratio': 2.8})
+    assert '左上' in note and '2.8' in note and '回执第二行' in note
+    assert '补抽' not in note and '硬伤' not in note
 
 
 def test_clipping_ignores_existing_extremes_and_fragmented_white():

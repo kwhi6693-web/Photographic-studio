@@ -12,8 +12,8 @@ Measured on both photos scaled to a 1000 px long side (the scale the thresholds 
   dark     the same ratio inside the original's near-black areas (L* < 12), only when they cover at least
            DARK_MIN_SHARE of the frame. Above DARK_MAX G has invented detail in the shadows (rejected lantern drafts
            2.65-3.94; accepted 0.98-1.62).
-Report-only: nothing is changed and nothing is rejected. A flag tells the agent where to compare G with the
-original by eye; only what the eye confirms there is a hard flaw. Thresholds are provisional (16 pairs from 7
+A flag identifies where to compare G with the original and record the observed detail in the receipt.
+Thresholds are provisional (16 pairs from 7
 photos); the values are kept in every receipt so they can be re-tuned after about 20 real photos.
 Pure numpy + Pillow.
 """
@@ -114,7 +114,7 @@ def recheck_note(result):
                          '对照原片看暗部有没有凭空出现纹理、图案或光')
     if not parts:
         return None
-    return '哨兵提醒（只报不拦）：' + '；'.join(parts) + '。确认是第④条硬伤才补抽第 2 张；没问题就照常交付，回执第二行写“复看了某处：无问题”。'
+    return '哨兵提醒（只报不拦）：' + '；'.join(parts) + '。回执第二行记录位置和看到的问题；未见问题时记录复看结果。'
 
 
 def main():
