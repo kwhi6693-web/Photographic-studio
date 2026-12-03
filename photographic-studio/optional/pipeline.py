@@ -14,11 +14,11 @@ Usage: python3 pipeline.py SOURCE G_OUTPUT PARAMS_JSON OUT_PNG [RECEIPT_JSON] --
               (--ghost-residual-limit=F only changes the reported ghost check)
   --quick-n   non-generative / strictly faithful, or no G: quick_n.py, a few seconds.
 v1.6.3 look route (look_route.py: the original's pixels re-toned with G's light and colour, then crop and trim):
-  * draw 1 of a very dark original (median L* < 15, > 60 % below L* 20) or one whose keep boxes cover > 40 % of the
-    frame tries the look route after checking the draft for time shift and clipping;
+  * either draw of a very dark original (median L* < 15, > 60 % below L* 20) or one whose keep boxes cover > 40 % of the
+    frame tries the look route first; the finished candidate is checked after crop and highlight protection;
   * on other hard G-direct failures it is tried before quick N; with --g-prev=G1 on
     draw 2 it uses whichever eligible draft has the lower texture sentinel.
-  Verdict DELIVER_LOOK; label "原片像素 + G 光色". Only if it fails (G cannot be aligned at all) does quick N follow.
+  Verdict DELIVER_LOOK; label "原片像素 + G 光色". A rejected look candidate is never delivered.
 v1.6.2: the v1.4 default route (no flag: finish.py -> settle.py -> harmonize.py ...) and its options (--g-drift,
 --lt-opts, --texture, --settled) were removed from the package; the scripts are archived in the repository's
 legacy/v1.4 folder. Results of --g-direct and --quick-n are unchanged (checked pixel by pixel on the regression set).
@@ -29,7 +29,7 @@ v1.6.5 receipt summary: every receipt gets a "summary" block (added; no existing
 v1.6.6: pass genre to both look-route entries for night-aware transfer and enforce the shared crop limits.
 Deterministic; never asks; does not call G.
 """
-import json, subprocess, sys
+import json, subprocess, sys, tempfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -166,7 +166,7 @@ def main():
                  'settle.py, harmonize.py ...) was removed from the package in v1.6.2; it is archived in the '
                  "repository's legacy/v1.4 folder.")
     if direct:
-        from g_first import check_look_draft, resolve_ghost_limit, run
+        from g_first import resolve_ghost_limit, run
         from redraw_checks import HINT
 
         skip_reason = None
@@ -181,20 +181,21 @@ def main():
             resolve_ghost_limit(params, cli_limit)   # v1.6.3 fix: bad options fail before the look route as well
         except ValueError as exc:
             sys.exit(f'pipeline.py: {exc}')
-        if skip_reason is None and draw == 1:
+        if skip_reason is None:
             from look_route import triggers
             from keep_regions import regions_of
             rule = rec['steps']['look_trigger'] = triggers(src, regions_of(params))
             if rule['straight_to_look']:
                 why = 'very dark original' if rule['very_dark'] else 'keep boxes cover > 40 % of the frame'
-                checks, failure = check_look_draft(src, g, genre)
-                rec['steps']['look_draft_checks'] = checks
-                if failure:
-                    rec['next'].append(HINT)
-                    return request_redraw('REDRAW_G: ' + failure)
                 done = deliver_look([g], why)
                 if done is not None:
                     return done
+                failure = rec['steps']['look'].get('objective_failure')
+                if failure:
+                    if draw == 1:
+                        rec['next'].append(HINT)
+                        return request_redraw('REDRAW_G: ' + failure)
+                    return deliver_quick_n('look candidate: ' + failure)
         try:
             trial = run(src, g, params, out, genre, skip_reason=skip_reason,
                         ghost_residual_limit_cli=cli_limit, direct=direct, draw=draw)
@@ -210,12 +211,25 @@ def main():
             reason = 'G hard failure: ' + trial['verdict'].removeprefix('FALLBACK: ')
             objective_failure = rec['steps']['g_first'].get('objective_failure')
             if skip_reason is None and not objective_failure and not rec['steps'].get('look'):
-                rejected_palette = redraw_reason and redraw_reason.startswith(('code:time_shift', 'code:clipping'))
                 previous = opt.get('g-prev')
-                drafts = ([previous] if previous and Path(previous).exists() and not rejected_palette else []) + [g]
+                drafts = [g]
+                if draw == 2 and previous and Path(previous).is_file():
+                    # Recheck the previous draft as G-direct would have done. The CLI
+                    # reason is optional and is only used for the receipt.
+                    with tempfile.TemporaryDirectory() as folder:
+                        prior = run(src, previous, params, Path(folder) / 'previous.png', genre,
+                                    ghost_residual_limit_cli=cli_limit, direct=direct, draw=2)
+                    prior_failure = prior['steps']['g_first'].get('objective_failure')
+                    if prior_failure:
+                        rec['steps']['look_excluded_drafts'] = [{'g': Path(previous).name, 'reason': prior_failure}]
+                    else:
+                        drafts.insert(0, previous)
                 done = deliver_look(drafts, reason)
                 if done is not None:
                     return done
+                look_failure = rec['steps']['look'].get('objective_failure')
+                if look_failure:
+                    reason = 'look candidate: ' + look_failure
             return deliver_quick_n(reason)
         if trial['verdict'] in ('DELIVER_G_FIRST', 'DELIVER_G_DIRECT'):
             rec['output'] = str(out)

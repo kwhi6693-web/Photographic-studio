@@ -434,31 +434,6 @@ def run(source, generated, params, output, genre=None, *, confidence_fallback_ar
         return finish()
 
 
-
-def check_look_draft(source, generated, genre):
-    """Screen the raw draft before an early look route can borrow its colours."""
-    try:
-        original, draft = load_rgb(source), load_rgb(generated)
-    except (OSError, ValueError):
-        return {}, None
-    aligned, registration = align_g(original, draft)
-    if aligned is None:
-        return {}, None
-    coverage = registration['_coverage']
-    report = {'time_shift': redraw_checks.time_shift(srgb_to_lab(original), srgb_to_lab(aligned), coverage, genre)}
-    left, top, right, bottom = covered_rect(coverage)
-    region = np.s_[top:bottom, left:right]
-    with tempfile.TemporaryDirectory() as folder_name:
-        folder = Path(folder_name)
-        current, trimmed = folder / 'aligned.png', folder / 'trimmed.png'
-        save_png(aligned[region], current)
-        trim = tool('n_trim.py', current, trimmed)
-        if str(trim.get('verdict', '')).startswith('PASS') and trimmed.exists():
-            current = trimmed
-        reason = redraw_checks.measure_clipping(report, original[region], load_rgb(current))
-    return report, reason
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__, epilog=GHOST_LIMITATION)
     for name in ('source', 'g_output', 'params_json', 'out_png', 'receipt_json'):
