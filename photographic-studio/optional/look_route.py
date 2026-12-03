@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Photographic Studio v1.6.3 - look route: every output pixel is the ORIGINAL's, re-toned with G's light and colour
+"""Photographic Studio v1.6.7 - look route: every output pixel is the ORIGINAL's, re-toned with G's light and colour
 (look_transfer.py), then the brief's crop and highlight trim. Nothing G drew reaches the photo.
 Used by pipeline.py --g-direct, never by hand:
   * straight after G draw 1 when the original is very dark (median L* < 15 and more than 60 % of the frame below
@@ -98,6 +98,8 @@ def run(source, drafts, params, output, reason, genre=None):
     chosen, scores = pick(source, drafts)
     steps['draft_scores'] = scores
     steps['g_used'] = Path(chosen).name
+    if len(drafts) > 1:
+        steps['g_used_index'] = drafts.index(chosen)
     with tempfile.TemporaryDirectory() as folder_name:
         folder = Path(folder_name)
         looked = folder / 'look.png'

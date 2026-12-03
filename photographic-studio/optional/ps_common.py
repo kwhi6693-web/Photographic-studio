@@ -1,4 +1,4 @@
-"""Photographic Studio - shared colour and filter helpers. numpy + Pillow; OpenCV is used for speed when present
+"""Photographic Studio v1.6.7 - shared colour and filter helpers. numpy + Pillow; OpenCV is used for speed when present
 (v1.2.4: same results, the box filter falls back to numpy without it), so the measuring and grading tools still run
 on any agent that has Python."""
 import hashlib

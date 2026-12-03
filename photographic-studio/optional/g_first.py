@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Experimental G-first route. The caller owns the legacy fallback."""
+"""Photographic Studio v1.6.7 - registered G-direct route."""
 import argparse
 import json
 import shutil
@@ -11,21 +11,19 @@ from PIL import Image
 
 from keep_regions import regions_of
 import sentinel
+import redraw_checks
 from look_transfer import cv2, register
 from pipeline import reframe_args, tool
 from ps_common import blur, box, load_rgb, save_png, sky_mask, srgb_to_lab
 
 SERIOUS_PHYSICS = frozenset(('halo', 'ghost_edges', 'sky_glow', 'tone_order', 'spotlight_glow'))
-# v1.5.0 --g-direct: G's own pixels are the photo. Only hard failures stop it: scene mismatch (collage, new framing)
-# or no alignment ask for a second draw; in draw 2, or for any other hard failure (unreadable input, museum without
-# keep, failed restore or reframe), pipeline.py delivers quick N instead. Colour ratio, physics and confidence are
-# report-only (2026-11-26: the 1.65x ratio and physics false alarms rejected every good first draw on grey photos,
-# and the "no richer than the original" redraw prompt made every second draw greyer than the original).
 REDRAW_HINTS = {
+    'time_shift:': redraw_checks.HINT,
+    'clipping:': redraw_checks.HINT,
     'scene correspondence': '补抽第 2 张 G（只给这一张原片；提示词写明：只输出一张照片，构图与原片完全相同，不要拼图、多格、并排），'
-                            '再用 --g-direct --g-draw=2 重跑。',
+                            '再用 --g-direct --g-draw=2 --g-prev=第1张G的文件 --redraw-reason=code:<原因> 重跑。',
     'cannot align': '补抽第 2 张 G（只给这一张原片；提示词写明：只输出一张照片，构图与原片完全相同，不要拼图、多格、并排），'
-                    '再用 --g-direct --g-draw=2 重跑。',
+                    '再用 --g-direct --g-draw=2 --g-prev=第1张G的文件 --redraw-reason=code:<原因> 重跑。',
 }
 QUICK_N = 'G 有硬故障，这张由快速 N 直出交付（几秒、不用 G 的像素，效果弱于 G）。'
 REFRAME_MIN_AREA = 0.75       # v1.5.0: a crop keeps at least 75 % of the frame
@@ -248,23 +246,12 @@ def resolve_ghost_limit(params, cli_value=None):
 def run(source, generated, params, output, genre=None, *, confidence_fallback_area=None,
         darkening_thresholds=(None, None), skip_reason=None, ghost_residual_limit_cli=None,
         direct=True, draw=1):
-    """Return the light-route receipt. dL gates stay unset pending fixture review.
+    """Process a registered G draft. Only the first draft can request a redraw.
 
-    direct (v1.4.4, --g-direct): no texture blend; low-confidence and darkening stay report-only; a serious
-    optical problem in draw 1 returns REDRAW_G (no output, no fallback) and in draw 2 falls back. Hard
-    fallbacks stay: unreadable input, no alignment, scene mismatch, non-sky chroma over 1.65x, museum
-    without keep, failed restore or reframe.
-    v1.5.0: in direct mode only hard failures count: scene mismatch / no alignment ask for draw 2 (REDRAW_G), any
-    other hard failure or draw 2 failing returns FALLBACK (pipeline.py then delivers quick N). The G physics
-    precheck and the confidence check are skipped; colour drift and the final physics check are report-only; a
-    crop that keeps < 75 % of the frame or leaves the long side < 1000 px is skipped (reported).
-    v1.4.6: in direct mode a scene mismatch, failed alignment or non-sky chroma over 1.65x in draw 1 asks for
-    one more G (REDRAW_G with the prompt fix) instead of falling back; an aspect change after successful
-    alignment is no longer flagged.
-    v1.4.5: in direct mode keep restore always uses keep_regions content mode (same result with or without
-    OpenCV; never stops on a per-box match score), and optical problems are judged only by the final check,
-    after keep restore has replaced what G broke; the pre-restore physics result is reported only.
-    v1.6.2: only the direct mode is left (the v1.4 g-first mode with texture blend and text_restore was removed)."""
+    A repeat of time shift or clipping is a hard failure on draw 2. The pipeline
+    handles delivery without reusing its light or colour. Sentinels, drift and
+    physics remain diagnostic, and the existing geometry and keep rules apply.
+    """
     if not direct:
         raise ValueError('the non-direct g-first mode was removed in v1.6.2; use --g-direct')
     lite = getattr(cv2, 'LITE', False)
@@ -365,6 +352,12 @@ def run(source, generated, params, output, genre=None, *, confidence_fallback_ar
             precheck['drift']['verdict'] = 'REPORT: ' + precheck['drift']['verdict'].removeprefix('FALLBACK: ')
         if failures:
             return finish('precheck: ' + ', '.join(failures))
+        objective = steps['redraw_checks'] = {
+            'time_shift': redraw_checks.time_shift(lab_source, lab_g, coverage, genre),
+        }
+        if objective['time_shift']['reason']:
+            steps['objective_failure'] = objective['time_shift']['reason']
+            return finish(steps['objective_failure'])
         if direct and precheck.get('sentinel', {}).get('flags'):
             steps['next'].append(sentinel.recheck_note(precheck['sentinel']))
 
@@ -429,11 +422,41 @@ def run(source, generated, params, output, genre=None, *, confidence_fallback_ar
         # Use the exact bytes checked below. reframe's generated ICC profile
         # can carry a timestamp, so serialize the already-sRGB pixels without it.
         candidate = folder / 'candidate.png'
-        save_png(load_rgb(current), candidate)
+        protected = load_rgb(current)
+        reason = redraw_checks.measure_clipping(objective, load_rgb(source_grid), protected)
+        if reason:
+            steps['objective_failure'] = reason
+            return finish(reason)
+        save_png(protected, candidate)
         final = steps['physics_final'] = physics(source_grid, candidate, ghost_residual_limit)
         final['verdict'] = 'REPORT_ONLY_G_DIRECT'
         shutil.copyfile(candidate, output)
         return finish()
+
+
+
+def check_look_draft(source, generated, genre):
+    """Screen the raw draft before an early look route can borrow its colours."""
+    try:
+        original, draft = load_rgb(source), load_rgb(generated)
+    except (OSError, ValueError):
+        return {}, None
+    aligned, registration = align_g(original, draft)
+    if aligned is None:
+        return {}, None
+    coverage = registration['_coverage']
+    report = {'time_shift': redraw_checks.time_shift(srgb_to_lab(original), srgb_to_lab(aligned), coverage, genre)}
+    left, top, right, bottom = covered_rect(coverage)
+    region = np.s_[top:bottom, left:right]
+    with tempfile.TemporaryDirectory() as folder_name:
+        folder = Path(folder_name)
+        current, trimmed = folder / 'aligned.png', folder / 'trimmed.png'
+        save_png(aligned[region], current)
+        trim = tool('n_trim.py', current, trimmed)
+        if str(trim.get('verdict', '')).startswith('PASS') and trimmed.exists():
+            current = trimmed
+        reason = redraw_checks.measure_clipping(report, original[region], load_rgb(current))
+    return report, reason
 
 
 def main():

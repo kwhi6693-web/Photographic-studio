@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""[v0.2.0, approved 2026-11-10: aspect change is a flag; scene judged also after registration] Photographic Studio - post-generation check (informational + provisional gates).
+"""[v0.2.0, approved 2026-11-10: aspect change is a flag; scene judged also after registration] Photographic Studio v1.6.7 - post-generation check (informational + provisional gates).
 Usage: python3 check_g_output.py SOURCE_IMAGE OUTPUT_IMAGE
 Checks: (1) same aspect ratio, (2) scene correspondence (structure correlation + ORB/RANSAC inliers),
 (3) strength report (L* mean change, chroma ratio), (4) verdict.

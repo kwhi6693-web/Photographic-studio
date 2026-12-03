@@ -1,7 +1,7 @@
 name: tests
 on:
   push:
-    branches: [main]
+    branches: [main, feat/v1.6.7-stable-redraw-crop]
   pull_request:
 permissions:
   contents: read
@@ -17,6 +17,8 @@ jobs:
         backend: [opencv, no-opencv]
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # The pixel regression runs the pinned v1.6.6 baseline.
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'

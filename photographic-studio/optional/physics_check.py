@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Photographic Studio v1.0.4 - physical plausibility check: does the edit obey how light behaves?
+"""Photographic Studio v1.6.7 - physical plausibility check: does the edit obey how light behaves?
 Usage: python3 physics_check.py ORIGINAL FINAL [RECEIPT_JSON]
 Compares final with original (a final of another size is resampled for measuring). Pure numpy + Pillow.
 Checks (each a number + pass/flag; the agent still judges by eye):
@@ -265,7 +265,7 @@ def main():
         checks['lamps_kept'] = {'ok': None, 'note': 'no small bright light sources'}
 
     bad = [k for k, v in checks.items() if v.get('ok') is False]
-    rec = {'tool': 'physics_check.py v0.3.8', 'original': {'file': Path(o_p).name, 'sha256': sha256(o_p)}, 'final': {'file': Path(f_p).name, 'sha256': sha256(f_p)},
+    rec = {'tool': 'physics_check.py v1.6.7', 'original': {'file': Path(o_p).name, 'sha256': sha256(o_p)}, 'final': {'file': Path(f_p).name, 'sha256': sha256(f_p)},
            'checks': checks, 'verdict': 'PHYSICALLY_PLAUSIBLE' if not bad else 'CHECK_BY_EYE: ' + ', '.join(bad)}
     text = json.dumps(rec, ensure_ascii=False, indent=1)
     if rec_p: Path(rec_p).write_text(text, encoding='utf-8')

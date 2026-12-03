@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Photographic Studio v1.6.0 - read-only sentinels for G direct: two numbers that say "look here again".
+"""Photographic Studio v1.6.7 - read-only sentinels for G direct: two numbers that say "look here again".
 Usage: python3 sentinel.py ORIGINAL ALIGNED_G [RECEIPT_JSON]
   ALIGNED_G must already be registered onto ORIGINAL (same size), as g_first.py does before keep restore.
 
@@ -124,7 +124,7 @@ def main():
     o, g = load_rgb(a[0]), load_rgb(a[1])
     if g.shape != o.shape:
         sys.exit('ALIGNED_G must be registered onto ORIGINAL (same size)')
-    rec = {'tool': 'sentinel.py v1.6.0', **measure(o, g)}
+    rec = {'tool': 'sentinel.py v1.6.7', **measure(o, g)}
     t = json.dumps(rec, ensure_ascii=False, indent=1)
     if len(a) > 2:
         Path(a[2]).write_text(t, encoding='utf-8')

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Photographic Studio v1.4.6 - keep box preview. Usage: python3 keep_preview.py ORIGINAL PARAMS_JSON PREVIEW_PNG
+"""Photographic Studio v1.6.7 - keep box preview. Usage: python3 keep_preview.py ORIGINAL PARAMS_JSON PREVIEW_PNG
 Draws the brief's "keep" boxes on the original over a 10 x 10 grid (lines every 0.1, labelled on the edges), so the
 agent can look once and see whether every box really covers the sign, person or exhibit it names, before G is called.
 2026-11-25/26 batches: keep boxes listed the right things but several sat in empty sky or on the ceiling, and the
@@ -52,7 +52,7 @@ def main():
                   stroke_width=3, stroke_fill=(0, 0, 0))
         report.append({'number': number, 'what': region['what'], 'box': region['box'], 'mode': region['mode']})
     image.save(out)
-    print(json.dumps({'tool': 'keep_preview.py v1.4.6', 'preview': str(out), 'boxes': report,
+    print(json.dumps({'tool': 'keep_preview.py v1.6.7', 'preview': str(out), 'boxes': report,
                       'verdict': 'LOOK: check every numbered box covers what it names; fix the brief and redraw'
                                  if report else 'NO_REGIONS: nothing to protect - say why in one line'},
                      ensure_ascii=False, indent=1))

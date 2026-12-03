@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Photographic Studio v1.1.0 - keep regions: what the director brief says must not change really does not change.
+"""Photographic Studio v1.6.7 - keep regions: what the director brief says must not change really does not change.
 Usage: python3 -I keep_regions.py ORIGINAL EDITED OUT_PNG REGIONS_JSON [RECEIPT_JSON]
   ORIGINAL      the original photo;  EDITED  the edited photo (same scene; resized to the original if needed)
   REGIONS_JSON  a list, or {"keep": [...]} (the grade parameters of finish.py), of
@@ -149,7 +149,7 @@ def main():
     else:
         res, recs = apply(o, e, regs); save_png(res, out_p)
     flags = [r['flag'] for r in recs if 'flag' in r]
-    rec = {'tool': 'keep_regions.py v1.6.0', 'source_sha256': sha256(src), 'regions': recs, 'flags': flags,
+    rec = {'tool': 'keep_regions.py v1.6.7', 'source_sha256': sha256(src), 'regions': recs, 'flags': flags,
            'verdict': ('KEPT' if recs else 'NO_REGIONS') + (' | FLAGS: ' + '; '.join(flags) if flags else '')}
     t = json.dumps(rec, ensure_ascii=False, indent=1)
     if rec_p: Path(rec_p).write_text(t, encoding='utf-8')
