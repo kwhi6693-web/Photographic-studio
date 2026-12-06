@@ -34,6 +34,8 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 SKILL_VERSION = 'v1.6.7'
+KNOWN_SWITCHES = {'--g-direct', '--quick-n', '--no-g'}
+KNOWN_OPTIONS = {'genre', 'g-draw', 'g-prev', 'redraw-reason', 'ghost-residual-limit'}
 LABELS = (('DELIVER_LOOK', '原片像素 + G 光色'), ('DELIVER_QUICK_N', 'N 直出'), ('DELIVER', 'G 直出 + 细节贴回'))
 
 
@@ -104,8 +106,25 @@ def backend():
 
 
 def main():
-    a = [x for x in sys.argv[1:] if not x.startswith('--')]
-    opt = dict(x[2:].split('=', 1) for x in sys.argv[1:] if x.startswith('--') and '=' in x)
+    args = sys.argv[1:]
+    a, opt, unknown = [], {}, []
+    i = 0
+    while i < len(args):
+        arg = args[i]
+        i += 1
+        if not arg.startswith('--'):
+            a.append(arg)
+            continue
+        key, equals, value = arg[2:].partition('=')
+        if equals and key in KNOWN_OPTIONS:
+            opt[key] = value
+        elif arg not in KNOWN_SWITCHES:
+            unknown.append(arg)
+            if not equals and key in KNOWN_OPTIONS and i < len(args) and not args[i].startswith('--'):
+                unknown.append(args[i])
+                i += 1
+    if unknown:
+        print('pipeline.py: 未识别的参数已忽略（照常处理）：' + ', '.join(unknown), file=sys.stderr)
     if len(a) < 4: sys.exit(__doc__)
     src, g, pj, out = a[:4]; rec_p = a[4] if len(a) > 4 else None
     genre = opt.get('genre')
@@ -125,6 +144,7 @@ def main():
 
     def emit():
         rec['summary'] = summary(rec, src, out, mode, g_draw)
+        rec['summary']['unknown_options'] = unknown
         if redraw_reason is not None:
             rec['summary']['redraw_reason'] = redraw_reason
         text = json.dumps(rec, ensure_ascii=False, indent=1)
