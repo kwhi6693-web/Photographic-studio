@@ -10,6 +10,7 @@ on its own (a span holding only `--g-draw`) is a reference to the option, not a 
 """
 import ast
 import re
+import shlex
 from pathlib import Path
 
 PACKAGE = Path(__file__).resolve().parents[1] / "photographic-studio"
@@ -32,9 +33,23 @@ def _reframe_flags() -> set[str]:
     return set(re.findall(r"add_argument\(\s*['\"](--[a-z][a-z0-9-]*)['\"]", source))
 
 
+def _reframe_switches() -> set[str]:
+    """reframe.py flags declared store_true: argparse rejects an explicit value for them."""
+    source = (PACKAGE / "optional" / "reframe.py").read_text(encoding="utf-8")
+    return set(re.findall(r"add_argument\(\s*['\"](--[a-z][a-z0-9-]*)['\"][^)]*action\s*=\s*['\"]store_true['\"]", source))
+
+
+def _words(span: str) -> list[str]:
+    """Split a command example the way a shell would, so quotes and spaces inside values are handled."""
+    try:
+        return shlex.split(span)
+    except ValueError:  # unbalanced quote in prose: fall back to whitespace
+        return span.split()
+
+
 def _pipeline_problems(span: str) -> list[str]:
     switches, options = _pipeline_sets()
-    tokens = span.split()
+    tokens = _words(span)
     problems = []
     for token in tokens:
         if not token.startswith("--"):
@@ -55,11 +70,16 @@ def _pipeline_problems(span: str) -> list[str]:
 
 
 def _reframe_problems(span: str) -> list[str]:
-    accepted = _reframe_flags()
+    accepted, switches = _reframe_flags(), _reframe_switches()
     problems = []
-    for token in span.split():
-        if token.startswith("--") and token.partition("=")[0] not in accepted:
-            problems.append(f"{token}: reframe.py does not accept {token.partition('=')[0]}")
+    for token in _words(span):
+        if not token.startswith("--"):
+            continue
+        name, equals, _ = token.partition("=")
+        if name not in accepted:
+            problems.append(f"{token}: reframe.py does not accept {name}")
+        elif equals and name in switches:
+            problems.append(f"{token}: {name} is a switch and takes no value")
     return problems
 
 
@@ -98,4 +118,9 @@ def test_checker_catches_the_forms_the_parser_rejects():
     assert check("references/reframe_rules.md", "`--g-direct`")
     assert check("references/reframe_rules.md", "`--rotate_typo`")
     assert not check("SKILL.md", "`--g-draw`")  # bare name reference is allowed
+    # Review round 2 (Codex): shell quoting, in both directions.
+    assert check("SKILL.md", '`python3 optional/pipeline.py a b c d "--g-direct=1"`')
+    assert not check("SKILL.md", '`python3 optional/pipeline.py a b c d --g-direct --g-prev="/tmp/file --name=1.png"`')
+    assert check("references/reframe_rules.md", "`--allow-aspect-change=1`")
+    assert not check("references/reframe_rules.md", "`--rotate=2.5`")
     assert not check("references/reframe_rules.md", "`--box ... --allow-aspect-change`")
