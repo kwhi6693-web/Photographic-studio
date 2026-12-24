@@ -143,12 +143,12 @@ Composition   : trim the clutter on the left edge so the street leads to the sea
 
 **4 · One command**　The project's own tools (N) take over. Which way the photo goes depends on what they find:
 
-- **Very dark photo, or protected areas over 40% of the frame** (decided on the first draft): it first tries the original-pixels route — **every pixel comes from your original**, only G's light and colour are taken. If that works, the photo is done; if not, it carries on as below.
+- **Very dark photo, or protected areas over 40% of the frame** (checked on both drafts): it first tries the original-pixels route — **every pixel comes from your original**, only G's light and colour are taken. If that works, the photo is done; if not, it carries on as below.
 - **Normal case**: it aligns the draft and, separately, checks that the raw draft still shows the same scene as your original. Then it pastes the protected details back from your original's pixels, trims edges G didn't paint, crops, and protects the highlights.
 - **First draft is a collage, a different framing, can't be aligned, has day and night light swapped, or has large new areas of pure white or black** (`REDRAW_G` in the receipt): the agent draws a second draft.
 - **G direct fails outright** (on the second draft, or any other hard failure): it tries the original-pixels route, and if that can't be done either, a deterministic quick N edit. If the second draft still has day and night swapped, or large new white or black areas, it goes straight to the quick N edit.
 
-Report-only checks (redrawn texture, invented detail in dark areas, halos or a glowing sky) send the agent back to look at that spot before delivering.
+Report-only checks (redrawn texture, invented detail in dark areas, halos or a glowing sky) are only noted in the receipt; the photo is still delivered.
 
 **5 · One photo**　First comes the finished photo as a .jpg link marked "save this one", then one sentence on what changed and one on whether AI redrew it. When an AI draft was used, that draft follows for comparison. On iPhone, tap the finished photo to save it to Files, open it there, then **Share → Save Image** puts it in Photos.
 
@@ -286,7 +286,7 @@ It looks at what the host can do first, then decides how to work:
 
 **Can I use it on my phone?** Yes — the skill was developed and tested on image2.6 in an iPhone app.
 
-**How do I save the photos to my iPhone?** In the iPhone app it was tested in: long-press the G intermediate to save it to Photos. The finished photo comes as a .jpg link — tapping it saves it to Files; open it in Files, then **Share → Save Image** to put it in Photos.
+**How do I save the photos to my iPhone?** In the iPhone app it was tested in, the finished photo comes as a .jpg link — tapping it saves it to Files; open it in Files, then **Share → Save Image** to put it in Photos.
 
 **How long does one photo take?** Mostly as long as your agent's image model takes to make one draft; the project's own tools run in seconds. The engine's target is 2 minutes or less per photo.
 
@@ -294,7 +294,7 @@ It looks at what the host can do first, then decides how to work:
 
 **Will it retouch portraits?** No. People as the main subject are out of scope.
 
-**Will it change what is in my photo?** No objects are added or removed, nothing outside your original frame is ever added (it may straighten, correct perspective or crop where that presents the photo better), and the text, signs, people and exhibits you see are kept from your original.
+**Will it change what is in my photo?** The aim is to add and remove nothing, and the frame is never extended (it may straighten, correct perspective or crop where that presents the photo better). When your agent can run code, the protected text, signs, people and exhibits are put back from your original; elsewhere, an AI redraw can still differ in small ways. When it can't run code (T3), that step is missing, so please check the photo yourself.
 
 **What if I don't like the result?** Say what's wrong in a few words (`too warm`, `a bit clearer`): it rewrites the brief and redoes the photo.
 
@@ -336,7 +336,7 @@ photographic-studio/          ← the skill itself (install this folder)
 │   ├── keep_preview.py       ← draws the protected boxes for checking
 │   ├── reframe.py            ← crop, straighten, perspective
 │   ├── check_g_output.py     ← scene-match check: blocks a draft that no longer matches the photo
-│   ├── sentinel.py · physics_check.py   ← report-only checks (the agent looks again)
+│   ├── sentinel.py · physics_check.py   ← report-only checks (noted in the receipt)
 │   ├── batch_check.py        ← photo count and delivery check for batches
 │   └── to_jpeg.py            ← .jpg links that save to iPhone Photos
 └── SHA256SUMS.txt

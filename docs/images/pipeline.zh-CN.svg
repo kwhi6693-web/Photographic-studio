@@ -43,7 +43,7 @@
       <rect x="1030" y="54" width="220" height="192" rx="14" fill="#1d2f63" stroke="#3a5ba8"/>
       <g transform="translate(1140,88)" fill="none" stroke="#c9d3ea" stroke-width="2.5"><rect x="-26" y="-20" width="52" height="40" rx="3"/><path d="M-20,14 L-6,-2 L4,8 L12,0 L20,14" /><circle cx="12" cy="-9" r="4" fill="#e9c46a" stroke="none"/></g>
       <text x="1140" y="150" text-anchor="middle" font-size="22" fill="#f3eee4" font-weight="600">一张成片</text>
-      <text x="1140" y="182" text-anchor="middle" font-size="15" fill="#c9d3ea">看点 ｜ 风格</text>
+      <text x="1140" y="182" text-anchor="middle" font-size="15" fill="#c9d3ea">存这张 · 改了什么</text>
       <text x="1140" y="206" text-anchor="middle" font-size="15" fill="#c9d3ea">.jpg 链接 → 文件 → 相册</text>
     </g>
     <g stroke="#c8963e" stroke-width="2.5" marker-end="url(#arr)">
@@ -52,7 +52,7 @@
       <line x1="752" y1="150" x2="776" y2="150"/>
       <line x1="1002" y1="150" x2="1026" y2="150"/>
     </g>
-    <text x="640" y="278" text-anchor="middle" font-size="14" fill="#6f7a90">原片极暗或保护区超过 40%：第 1 张 G 稿先试原片像素 + G 光色——成功即出片，不成功继续检查。</text>
-    <text x="640" y="302" text-anchor="middle" font-size="14" fill="#6f7a90">G 稿是拼图、构图变了或对不齐（REDRAW_G）：补抽第 2 张。G 直出失败：该路线 → N 直出；都不行会如实说明。</text>
+    <text x="640" y="278" text-anchor="middle" font-size="14" fill="#6f7a90">原片极暗或保护区超过 40%：两张 G 稿都先试原片像素 + G 光色——成功即出片，不成功继续检查。</text>
+    <text x="640" y="302" text-anchor="middle" font-size="14" fill="#6f7a90">第 1 张是拼图、构图变了、对不齐、日夜光色颠倒或新增大片死白死黑（REDRAW_G）：补抽第 2 张。G 直出失败：该路线 → N 直出；都不行会如实说明。</text>
   </g>
 </svg>

@@ -29,6 +29,7 @@ ENGLISH = [
     'The AI draft above wasn\'t good enough and isn\'t being used. Don\'t save it. '
     'Save the finished photo below, marked "save this one".',
     'The pictures above are not the finished photos. Save the ones below marked "save this one".',
+    'The pictures above are not the finished photo. Save the one below marked "save this one".',
     'This photo was redrawn by AI; the signs and people are from your original.',
     'This photo was redrawn by AI.',
     'All the detail is from your original; only the light and colour come from AI.',
@@ -53,6 +54,14 @@ def test_every_fixed_chinese_line_is_there(name):
 def test_every_fixed_english_line_is_there():
     page = text('references/delivery.md')
     assert [line for line in ENGLISH if f'`{line}`' not in page] == []
+
+
+def test_two_drafts_of_one_photo_have_a_signpost_and_sources_follow_what_was_protected():
+    for name in ('SKILL.md', 'references/delivery.md'):
+        assert f'- 多张，或只有一张但补抽过、上面有两张 AI 稿：`{FIXED[4]}`' in text(name)
+    page = text('references/delivery.md')
+    for line in (SOURCES[0], 'This photo was redrawn by AI; the signs and people are from your original.'):
+        assert f'`{line}`（按实际保护的东西写）' in page
 
 
 def test_examples_do_not_leak_working_words():
@@ -109,3 +118,12 @@ def test_diagrams_name_the_current_check():
                         ('pipeline.zh-TW.svg', '查結構畫崩')):
         page = (ROOT / 'docs' / 'images' / name).read_text(encoding='utf-8')
         assert words in page and not re.search('硬伤|硬傷|hard-flaw', page)
+
+
+def test_pages_agree_that_report_only_checks_go_to_the_receipt():
+    for name in START:
+        page = (ROOT / name).read_text(encoding='utf-8')
+        assert not re.search(r'再看一眼，再交付|agent 再看一眼|look at that spot|looks again|G 中[间間]稿[长長]按|long-press', page)
+        assert not re.search(r'第 1 [张張] G 稿[时時]判[断斷]|decided on the first draft', page)
+    for name in ('pipeline.svg', 'pipeline.zh-CN.svg', 'pipeline.zh-TW.svg'):
+        assert not re.search(r'看[点點] ｜|point \| style', (ROOT / 'docs' / 'images' / name).read_text(encoding='utf-8'))

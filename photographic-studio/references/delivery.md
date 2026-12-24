@@ -42,7 +42,7 @@ T3 没有代码环境，给不出 .jpg 链接，也没有单独的中间稿，�
 
 - 一张，AI 稿被用到：`上面那张是 AI 画的中间稿，不要存；请存下面写着“存这张”的成片。`
 - 一张，AI 稿没被用到：`上面的 AI 稿没达标，已经不用了，不要存；请存下面写着“存这张”的成片。`
-- 多张：`上面的图都不是成片，请存下面写着“存这张”的。`
+- 多张，或只有一张但补抽过、上面有两张 AI 稿：`上面的图都不是成片，请存下面写着“存这张”的。`
 - T3 除外：宿主显示的那张就是成片，不写路标。
 
 ### 没修成或漏了照片
@@ -82,7 +82,8 @@ README 让用户找 “save this one”，所以英文不能由模型自由翻�
 | 路标：AI 稿被用到 | `The picture above is an AI draft. Don't save it. Save the finished photo below, marked "save this one".` |
 | 路标：AI 稿没用上 | `The AI draft above wasn't good enough and isn't being used. Don't save it. Save the finished photo below, marked "save this one".` |
 | 路标：多张 | `The pictures above are not the finished photos. Save the ones below marked "save this one".` |
-| G 直出，有保护框 | `This photo was redrawn by AI; the signs and people are from your original.` |
+| 路标：一张，但上面有两张 AI 稿 | `The pictures above are not the finished photo. Save the one below marked "save this one".` |
+| G 直出，有保护框 | `This photo was redrawn by AI; the signs and people are from your original.`（按实际保护的东西写） |
 | G 直出，没有保护框 | `This photo was redrawn by AI.` |
 | 原片像素 + G 光色 | `All the detail is from your original; only the light and colour come from AI.` |
 | N 直出，AI 稿没用上 | `The AI draft wasn't good enough, so this one doesn't use it: only the light and colour of your original were adjusted.` |
