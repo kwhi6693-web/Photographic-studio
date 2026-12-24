@@ -383,7 +383,7 @@ def test_skill_redraw_and_crop_contract():
 
 
 def fetch_release(output, tag, expected):
-    """The tools of a published release, fetched at depth 1 and checked against its pinned commit."""
+    """The package of a published release, fetched at depth 1 and checked against its pinned commit."""
     shallow = output / 'git'
     subprocess.run(['git', 'init', '--quiet', str(shallow)], check=True)
     origin = subprocess.check_output(['git', 'remote', 'get-url', 'origin'], cwd=ROOT, text=True).strip()
@@ -392,7 +392,7 @@ def fetch_release(output, tag, expected):
                    cwd=shallow, check=True)
     commit = subprocess.check_output(['git', 'rev-parse', f'{tag_ref}^{{commit}}'], cwd=shallow, text=True).strip()
     assert commit == expected
-    archive = subprocess.check_output(['git', 'archive', commit, 'photographic-studio/optional'], cwd=shallow)
+    archive = subprocess.check_output(['git', 'archive', commit, 'photographic-studio'], cwd=shallow)
     with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
         tar.extractall(output, filter='data')
     return output / 'photographic-studio' / 'optional' / 'pipeline.py'

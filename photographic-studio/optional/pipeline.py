@@ -33,7 +33,7 @@ import json, subprocess, sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-SKILL_VERSION = 'v1.6.7'
+SKILL_VERSION = 'v1.6.8'
 KNOWN_SWITCHES = {'--g-direct', '--quick-n', '--no-g'}
 KNOWN_OPTIONS = {'genre', 'g-draw', 'g-prev', 'redraw-reason', 'ghost-residual-limit'}
 LABELS = (('DELIVER_LOOK', '原片像素 + G 光色'), ('DELIVER_QUICK_N', 'N 直出'), ('DELIVER', 'G 直出 + 细节贴回'))
