@@ -9,7 +9,7 @@ import sys
 import tarfile
 
 import numpy as np
-from PIL import Image, ImageDraw
+from PIL import Image, ImageCms, ImageDraw, ImageOps
 import pytest
 
 import g_first
@@ -25,6 +25,11 @@ FIXTURES = ROOT / 'tests' / 'fixtures'
 # v1.6.7 promises unchanged pixels against this v1.6.6 release on clean fixtures.
 PIXEL_BASELINE_TAG = 'v1.6.6'
 PIXEL_BASELINE_COMMIT = '55e9737a33d19ab82d29369e5318ddc14b83ee57'
+# v1.6.8 reads the colour tag. These five originals are Display P3, so their baseline is the original
+# converted to sRGB first and then processed by v1.6.7. Every other fixture keeps the v1.6.6 comparison.
+P3_BASELINE_TAG = 'v1.6.7'
+P3_BASELINE_COMMIT = '5e19257af28caab292c2ee36b27bc6a68987a526'
+P3_CASES = {'b2_01', 'b2_02', 'b2_03', 'b2_04', '10_cafe_counter'}
 REAL = sorted(folder.name for folder in (FIXTURES / 'real_g').iterdir() if folder.is_dir())
 IMPROVE = sorted(path.name.removesuffix('_g.png') for path in (FIXTURES / 'improve').glob('*_g.png'))
 SYNTHETIC = {
@@ -377,21 +382,43 @@ def test_skill_redraw_and_crop_contract():
     assert '否则保留必裁框' in skill
 
 
-@pytest.fixture(scope='session')
-def baseline(tmp_path_factory):
-    output = tmp_path_factory.mktemp('v166')
+def fetch_release(output, tag, expected):
+    """The tools of a published release, fetched at depth 1 and checked against its pinned commit."""
     shallow = output / 'git'
     subprocess.run(['git', 'init', '--quiet', str(shallow)], check=True)
     origin = subprocess.check_output(['git', 'remote', 'get-url', 'origin'], cwd=ROOT, text=True).strip()
-    tag_ref = f'refs/tags/{PIXEL_BASELINE_TAG}'
+    tag_ref = f'refs/tags/{tag}'
     subprocess.run(['git', 'fetch', '--quiet', '--depth=1', '--no-tags', origin, f'{tag_ref}:{tag_ref}'],
                    cwd=shallow, check=True)
     commit = subprocess.check_output(['git', 'rev-parse', f'{tag_ref}^{{commit}}'], cwd=shallow, text=True).strip()
-    assert commit == PIXEL_BASELINE_COMMIT
+    assert commit == expected
     archive = subprocess.check_output(['git', 'archive', commit, 'photographic-studio/optional'], cwd=shallow)
     with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
         tar.extractall(output, filter='data')
     return output / 'photographic-studio' / 'optional' / 'pipeline.py'
+
+
+@pytest.fixture(scope='session')
+def baseline(tmp_path_factory):
+    return fetch_release(tmp_path_factory.mktemp('v166'), PIXEL_BASELINE_TAG, PIXEL_BASELINE_COMMIT)
+
+
+@pytest.fixture(scope='session')
+def baseline_v167(tmp_path_factory):
+    return fetch_release(tmp_path_factory.mktemp('v167'), P3_BASELINE_TAG, P3_BASELINE_COMMIT)
+
+
+def standard_srgb(source):
+    """The reference conversion, written out here on purpose instead of calling the tool under test."""
+    with Image.open(source) as image:
+        profile = ImageCms.ImageCmsProfile(io.BytesIO(image.info['icc_profile']))
+        upright = ImageOps.exif_transpose(image).convert('RGB')
+    return ImageCms.profileToProfile(upright, profile, ImageCms.createProfile('sRGB'), outputMode='RGB')
+
+
+def save_untagged(image, path):
+    Image.fromarray(np.asarray(image)).save(path)
+    return path
 
 
 @pytest.fixture(scope='session', params=REAL + IMPROVE)
@@ -427,9 +454,13 @@ def test_real_g_zero_false_positives(fixture_run):
         path.write_text(json.dumps(reports))
 
 
-def test_real_g_v166_pixels(fixture_run, baseline):
-    _, inputs, options, after, new = fixture_run
+def test_real_g_v166_pixels(fixture_run, baseline, baseline_v167):
+    case, inputs, options, after, new = fixture_run
     before = after.with_name('old.png')
+    if case in P3_CASES:
+        # v1.6.8: the correct result for a Display P3 original is v1.6.7 on the converted original.
+        inputs = [str(save_untagged(standard_srgb(inputs[0]), after.with_name('converted.png'))), *inputs[1:]]
+        baseline = baseline_v167
     old = subprocess.run([sys.executable, '-B', str(baseline), *inputs, str(before), *options],
                          text=True, capture_output=True, check=True)
     old_summary = json.loads(old.stdout)['summary']
