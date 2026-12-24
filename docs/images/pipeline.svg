@@ -53,6 +53,6 @@
       <line x1="1002" y1="150" x2="1026" y2="150"/>
     </g>
     <text x="640" y="278" text-anchor="middle" font-size="14" fill="#6f7a90">Very dark photo, or protected areas over 40% (both drafts): original pixels + G&#39;s light &amp; colour first — done if it works, else on to the checks.</text>
-    <text x="640" y="302" text-anchor="middle" font-size="14" fill="#6f7a90">1st draft a collage, re-framed, misaligned, day/night swapped or large white/black areas (REDRAW_G): 2nd draft. G direct fails: that route, then tools only; else it says so.</text>
+    <text x="640" y="302" text-anchor="middle" font-size="14" fill="#6f7a90">1st draft a collage, re-framed, misaligned, day/night swapped or large new white/black areas (REDRAW_G): 2nd draft. G direct fails: that route, then tools only; else it says so.</text>
   </g>
 </svg>

@@ -43,7 +43,7 @@ For people who **love taking photos but don't want to spend time on post-process
 - Doing it yourself (Lightroom and the like) takes skill and time for every photo.
 - One-tap enhance buttons either change almost nothing, or over-process: plastic textures, fake HDR, invented light, details the camera never saw.
 
-Photographic Studio sits in between: **one word, one finished photo**. It reads the photo first, then edits it so that it is clearly better, still the moment you captured (nothing added or removed), with light that obeys real physics, and no AI look. Architecture, street, landscape, night, interiors, still life and museum pieces — **not portraits**.
+Photographic Studio sits in between: **one word, one finished photo**. It reads the photo first, then edits it so that it is clearly better, still the moment you captured (with as little as possible added or removed), with light that obeys real physics, and no AI look. Architecture, street, landscape, night, interiors, still life and museum pieces — **not portraits**.
 
 ---
 
@@ -125,9 +125,9 @@ steps: measure 1.3 s · brief · G · finish 26.0 s · settle 33.4 s · n_trim 0
   <img src="docs/images/pipeline.svg" alt="Read → Director's brief → G draft → Check &amp; finish → One photo" width="100%">
 </p>
 
-**1 · Read the photo**　First it answers *why is this photo worth looking at?* — its point of interest (a story is only one kind; also geometry, light, colour, texture, mood), the subject, the one biggest problem to fix, and the mood that must stay.
+**1 · Read the photo** — First it answers *why is this photo worth looking at?* — its point of interest (a story is only one kind; also geometry, light, colour, texture, mood), the subject, the one biggest problem to fix, and the mood that must stay.
 
-**2 · Write a director's brief**　One line of point and style, the subject, and 2–4 **moves that only touch light and colour**. The first is always the key light: gather the light already in the photo on the subject, and keep the corners and shadows as dark as they were. Then the protected areas (all text and signs, people seen clearly, exhibits), each boxed and checked on a preview, and a crop decision with its reason. A brief has this format:
+**2 · Write a director's brief** — One line of point and style, the subject, and 2–4 **moves that only touch light and colour**. The first is always the key light: gather the light already in the photo on the subject, and keep the corners and shadows as dark as they were. Then the protected areas (all text and signs, people seen clearly, exhibits), each boxed and checked on a preview, and a crop decision with its reason. A brief has this format:
 
 ```text
 Point | style : a narrow street opening onto the harbour | bright city documentary
@@ -139,18 +139,18 @@ Protect       : 1 shop sign · 2 street sign · 3 taxi · 4 people on the crossi
 Composition   : trim the clutter on the left edge so the street leads to the sea; keep at least 75%
 ```
 
-**3 · The G draft**　Your agent's image model (G) edits the photo once from the brief. The agent compares the draft with your original and looks, outside the protected boxes, only for **broken structure**: a subject that is missing, twisted or out of place, or parts added or lost. It draws a second draft — once at most — only when it can point to where the structure broke, or when the tools find a collage, a draft that doesn't match your original, day and night light swapped, or large new areas of pure white or black. A softer picture, flatter texture or less than ideal light and colour is only noted in the receipt.
+**3 · The G draft** — Your agent's image model (G) edits the photo once from the brief. The agent compares the draft with your original and, outside the protected areas, looks only for **broken structure**: a subject that is missing, twisted or out of place, or parts added or lost. It draws a second draft — once at most — only when it can point to where the structure broke, or when the tools find a collage, a draft that doesn't line up with your original, day and night light swapped, or large new areas of pure white or black. A softer picture, flatter texture or less than ideal light and colour is only noted in the receipt.
 
-**4 · One command**　The project's own tools (N) take over. Which way the photo goes depends on what they find:
+**4 · One command** — The project's own tools (N) take over. Which way the photo goes depends on what they find:
 
 - **Very dark photo, or protected areas over 40% of the frame** (checked on both drafts): it first tries the original-pixels route — **every pixel comes from your original**, only G's light and colour are taken. If that works, the photo is done; if not, it carries on as below.
 - **Normal case**: it aligns the draft and, separately, checks that the raw draft still shows the same scene as your original. Then it pastes the protected details back from your original's pixels, trims edges G didn't paint, crops, and protects the highlights.
-- **First draft is a collage, a different framing, can't be aligned, has day and night light swapped, or has large new areas of pure white or black** (`REDRAW_G` in the receipt): the agent draws a second draft.
-- **G direct fails outright** (on the second draft, or any other hard failure): it tries the original-pixels route, and if that can't be done either, a deterministic quick N edit. If the second draft still has day and night swapped, or large new white or black areas, it goes straight to the quick N edit.
+- **First draft is a collage, is re-framed, can't be aligned, has day and night light swapped, or has large new areas of pure white or black** (`REDRAW_G` in the receipt): the agent draws a second draft.
+- **G direct fails outright** (on the second draft, or any other hard failure): it tries the original-pixels route, and if that can't be done either, a tools-only quick N edit. If the second draft still has day and night swapped, or large new white or black areas, it goes straight to the quick N edit.
 
 Report-only checks (redrawn texture, invented detail in dark areas, halos or a glowing sky) are only noted in the receipt; the photo is still delivered.
 
-**5 · One photo**　First comes the finished photo as a .jpg link marked "save this one", then one sentence on what changed and one on whether AI redrew it. When an AI draft was used, that draft follows for comparison. On iPhone, tap the finished photo to save it to Files, open it there, then **Share → Save Image** puts it in Photos.
+**5 · One photo** — First comes the finished photo as a .jpg link marked "save this one", then one sentence on what changed and one on whether AI redrew it. When an AI draft was used, that draft follows for comparison. On iPhone, tap the finished photo to save it to Files, open it there, then **Share → Save Image** puts it in Photos.
 
 All of this happens **without stopping to ask you**. If nothing works, it says so plainly instead of handing you a bad photo.
 
@@ -250,7 +250,7 @@ Tested so far on image2.6 (phone and web apps); agents that support `SKILL.md` c
 | `fix` · `修` | read → brief → G draft → one command → one finished photo |
 | `non-generative` · `非生成式` · `严格保真` | no G: automatic white balance, dehaze, levels and contrast, then crop and highlight protection (`N direct`) |
 | `too warm` · `a bit clearer` | rewrites this photo's brief and redoes it (not stored as a taste for other photos) |
-| `show receipt` · `看回执` | how the photo was made, point and style, what was protected, problems found, which G draft was used, why a second draft was drawn |
+| `show receipt` · `看回执` | how the photo was made, point of interest and style, what was protected, problems found, which G draft was used, why a second draft was drawn |
 
 ### On the command line (the engine)
 
@@ -294,7 +294,7 @@ It looks at what the host can do first, then decides how to work:
 
 **Will it retouch portraits?** No. People as the main subject are out of scope.
 
-**Will it change what is in my photo?** The aim is to add and remove nothing, and the frame is never extended (it may straighten, correct perspective or crop where that presents the photo better). When your agent can run code, the protected text, signs, people and exhibits are put back from your original; elsewhere, an AI redraw can still differ in small ways. When it can't run code (T3), that step is missing, so please check the photo yourself.
+**Will it change what is in my photo?** The aim is not to add or remove anything, and the frame is never extended (it may straighten, correct perspective or crop where that presents the photo better). When your agent can run code, the protected text, signs, people and exhibits are put back from your original; elsewhere, an AI redraw can still differ in small ways. When it can't run code (T3), that step isn't available, so please check the photo yourself.
 
 **What if I don't like the result?** Say what's wrong in a few words (`too warm`, `a bit clearer`): it rewrites the brief and redoes the photo.
 
