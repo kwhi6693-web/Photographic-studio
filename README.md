@@ -9,8 +9,6 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.6.5-c8963e?style=flat-square" alt="version 1.6.5">
-  <img src="https://img.shields.io/badge/engine-2.3.1%20prototype-3a5ba8?style=flat-square" alt="engine 2.3.1">
   <img src="https://img.shields.io/badge/Agent%20Skill-SKILL.md-1d2f63?style=flat-square" alt="Agent Skill">
   <img src="https://img.shields.io/badge/non--portrait-architecture·street·landscape·night·museum-3a5ba8?style=flat-square" alt="non-portrait">
   <img src="https://img.shields.io/badge/python-numpy·Pillow·OpenCV-2b3a55?style=flat-square" alt="numpy Pillow OpenCV">
@@ -27,9 +25,12 @@
 
 ## ⚡ Start in 30 seconds
 
-1. Download the [`photographic-studio/`](photographic-studio) folder.
-2. Install it in your AI agent — or zip it and attach it to a new chat. Best is an LLM agent with image generation (it can see photos and edit them with its own image model) that can also run Python; what it does in agents that can do less is under *Capability tiers*.
-3. Send a photo and say **fix**. You get one finished photo back. No settings, no API key.
+1. Download **[photographic-studio.zip](https://github.com/kwhi6693-web/Photographic-studio/releases/latest/download/photographic-studio.zip)**. On iPhone it goes to Files → Downloads. Don't tap it there: that unzips it.
+2. Open a new chat in your AI app. Pick the zip from Files and a photo from Photos, and send them together with:
+   `Fix this photo with the attached Photographic Studio`
+3. Save the photo marked "save this one". In the same chat, just say **fix** for every photo after that.
+
+Your AI app needs to see and edit images, and ideally run code (Python). See *Capability tiers* for what happens when it can do less. If your app can import skill packages, import this zip and you can say **fix** in any new chat. If you can't find that option, skip it; everything still works.
 
 Everything below explains what it does, how, and the second, developer-only way to run it.
 
@@ -66,14 +67,19 @@ Photographic Studio sits in between: **one word, one finished photo**. It reads 
 
 ## 🔁 Input &amp; output
 
-**In a chat (the skill)** — input: one or more photos and one word. Output on the main route (tier T1), for each photo: the finished photo as a .jpg link (plus, when G was used, the G draft, marked as the intermediate), one line of point of interest and style, and a label saying how it was made. A delivery has this format:
+**In a chat (the skill)** — input: one or more photos and one word. Output on the main route (tier T1), for each photo, in this order: the finished photo as a .jpg link marked "save this one", one sentence on what changed, and one sentence on whether AI redrew it; when an AI draft was used, that draft follows for comparison. How to save to Photos comes once, at the end. A delivery has this format:
 
 ```text
 you:  (photo of a street running down to the harbour)  fix
-it:   intermediate: G draft (.jpg link)
-      finished photo (.jpg link)
-      Point: a narrow street opening onto the harbour | Style: bright city documentary
-      G direct + detail restore + reframe
+it:   The picture above is an AI draft. Don't save it. Save the finished photo below, marked "save this one".
+
+      Finished photo (save this one): final_01.jpg
+      Evening sun falls on the street and the sea, the grey haze in the distance is thinner, and the clutter on the left is cropped out.
+      This photo was redrawn by AI; the signs and people are from your original.
+
+      AI draft (for comparison): draft_01.jpg
+
+      To save to Photos: tap the finished photo link and save it to Files → open it in Files → Share → Save Image.
 ```
 
 On the main route (T1), with two or more photos in one message, it first checks how many photos it received, and at the end checks that each one was delivered; if one was not, it says so. In agents that can do less, the output differs (for example T3 delivers the agent's own G draft); see *Capability tiers*.
@@ -104,8 +110,8 @@ steps: measure 1.3 s · brief · G · finish 26.0 s · settle 33.4 s · n_trim 0
 | **G** | the image model of your agent (or of an API). It makes a draft from the brief; usually that draft is delivered after alignment, with protected details pasted back from your original. For very dark photos only its light and colour are used |
 | **N** | this project's own tools: fixed rules, no AI; they align the draft, paste back protected details, crop and protect highlights — and make the photo on their own when no G draft is usable |
 | **Director's brief** | what the agent writes after reading the photo: point of interest and style, subject, 2–4 light-and-colour moves (the first is always the key light), protected areas, crop |
-| **Label** | how a photo was made: `G direct + detail restore` (default) · `original pixels + G light & colour` (very dark photos, large protected areas, or when G direct fails) · `N direct` (no usable G draft) · `+ reframe` when cropped |
-| **Receipt** | the record of one photo: protected areas, check results, which G draft was used. Two lines by default; the full record when you say `show receipt` |
+| **Label** | how a photo was made: `G direct + detail restore` (default) · `original pixels + G light & colour` (very dark photos, large protected areas, or when G direct fails) · `N direct` (no usable G draft) · `+ reframe` when cropped. Shown only in the receipt |
+| **Receipt** | the record of one photo: protected areas, check results, which G draft was used. Not shown by default; say `show receipt` to get it |
 | **Capability tiers** | what the skill does when your agent can't edit images or run Python (T1–T4, below) |
 | **Engine** | the same pipeline as a Python program, using model APIs with your own key (developers) |
 | **Replay** | an engine test mode that answers from recorded real runs instead of calling a paid model |
@@ -133,18 +139,18 @@ Protect       : 1 shop sign · 2 street sign · 3 taxi · 4 people on the crossi
 Composition   : trim the clutter on the left edge so the street leads to the sea; keep at least 75%
 ```
 
-**3 · The G draft**　Your agent's image model (G) edits the photo once from the brief. The agent compares the draft with your original for four hard flaws: fake light or halos (or simply worse than the original), large broken areas, smeared painterly patches, and invented or rendered-looking detail. If it sees one, it draws a second draft — never more than two.
+**3 · The G draft**　Your agent's image model (G) edits the photo once from the brief. The agent compares the draft with your original and looks, outside the protected boxes, only for **broken structure**: a subject that is missing, twisted or out of place, or parts added or lost. It draws a second draft — once at most — only when it can point to where the structure broke, or when the tools find a collage, a draft that doesn't match your original, day and night light swapped, or large new areas of pure white or black. A softer picture, flatter texture or less than ideal light and colour is only noted in the receipt.
 
 **4 · One command**　The project's own tools (N) take over. Which way the photo goes depends on what they find:
 
 - **Very dark photo, or protected areas over 40% of the frame** (decided on the first draft): it first tries the original-pixels route — **every pixel comes from your original**, only G's light and colour are taken. If that works, the photo is done; if not, it carries on as below.
 - **Normal case**: it aligns the draft and, separately, checks that the raw draft still shows the same scene as your original. Then it pastes the protected details back from your original's pixels, trims edges G didn't paint, crops, and protects the highlights.
-- **First draft is a collage, a different framing, or can't be aligned** (`REDRAW_G` in the receipt): the agent draws a second draft.
-- **G direct fails outright** (on the second draft, or any other hard failure): it tries the original-pixels route, and if that can't be done either, a deterministic quick N edit.
+- **First draft is a collage, a different framing, can't be aligned, has day and night light swapped, or has large new areas of pure white or black** (`REDRAW_G` in the receipt): the agent draws a second draft.
+- **G direct fails outright** (on the second draft, or any other hard failure): it tries the original-pixels route, and if that can't be done either, a deterministic quick N edit. If the second draft still has day and night swapped, or large new white or black areas, it goes straight to the quick N edit.
 
 Report-only checks (redrawn texture, invented detail in dark areas, halos or a glowing sky) send the agent back to look at that spot before delivering.
 
-**5 · One photo**　You get the finished photo as a .jpg link (on iPhone: tap it to save it to Files, then **Share → Save Image** puts it in Photos), the G draft too when G was used, marked as the intermediate, one line `point | style`, and a label saying how it was made.
+**5 · One photo**　First comes the finished photo as a .jpg link marked "save this one", then one sentence on what changed and one on whether AI redrew it. When an AI draft was used, that draft follows for comparison. On iPhone, tap the finished photo to save it to Files, open it there, then **Share → Save Image** puts it in Photos.
 
 All of this happens **without stopping to ask you**. If nothing works, it says so plainly instead of handing you a bad photo.
 
@@ -168,7 +174,7 @@ There are **two separate ways** to use Photographic Studio. They are different d
 
 | | Option 1 · Skill | Option 2 · Engine |
 |---|---|---|
-| What you download | the `photographic-studio/` folder | the whole repository (the `engine/` folder plus `legacy/v1.4/optional/`, the archived tools it uses by default) |
+| What you download | [photographic-studio.zip](https://github.com/kwhi6693-web/Photographic-studio/releases/latest/download/photographic-studio.zip) | the whole repository (the `engine/` folder plus `legacy/v1.4/optional/`, the archived tools it uses by default) |
 | Who it is for | anyone with an LLM agent with image generation | developers; the future app's back end |
 | API key | **not needed** | **needed** — your own OpenAI or Gemini key |
 | Who pays for the AI | your agent subscription, as usual | you, per use, on your own API account |
@@ -183,16 +189,12 @@ The skill package has no place for an API key and does not contain the engine. T
 
 **Steps**
 
-1. Download the [`photographic-studio/`](photographic-studio) folder (or a release zip of it).
-2. If your agent supports installing skills (`SKILL.md`), install the folder.
-   If it doesn't — or you'd rather not install — zip the folder, attach it in a new conversation and say:
-   ```text
-   Process this photo with the attached Photographic Studio
-   ```
-3. Send a photo and say:
-   ```text
-   fix
-   ```
+1. Download **[photographic-studio.zip](https://github.com/kwhi6693-web/Photographic-studio/releases/latest/download/photographic-studio.zip)**. On iPhone it goes to Files → Downloads. Don't tap it there: that unzips it.
+2. Open a new chat in your AI app. Pick the zip from Files and a photo from Photos, and send them together with:
+   `Fix this photo with the attached Photographic Studio`
+3. Save the photo marked "save this one". In the same chat, just say **fix** for every photo after that.
+
+Your AI app needs to see and edit images, and ideally run code (Python). See *Capability tiers* for what happens when it can do less. If your app can import skill packages, import this zip and you can say **fix** in any new chat. If you can't find that option, skip it; everything still works.
 
 Tested so far on image2.6 (phone and web apps); agents that support `SKILL.md` can use it.
 
@@ -248,7 +250,7 @@ Tested so far on image2.6 (phone and web apps); agents that support `SKILL.md` c
 | `fix` · `修` | read → brief → G draft → one command → one finished photo |
 | `non-generative` · `非生成式` · `严格保真` | no G: automatic white balance, dehaze, levels and contrast, then crop and highlight protection (`N direct`) |
 | `too warm` · `a bit clearer` | rewrites this photo's brief and redoes it (not stored as a taste for other photos) |
-| `show receipt` · `看回执` | protected areas, the four-flaw check, which G draft was used; the full record if you ask |
+| `show receipt` · `看回执` | how the photo was made, point and style, what was protected, problems found, which G draft was used, why a second draft was drawn |
 
 ### On the command line (the engine)
 
@@ -271,7 +273,7 @@ It looks at what the host can do first, then decides how to work:
 |:--:|---|---|
 | **T1** | edit images with a model **and** run Python | G direct + detail restore, or original pixels + G light &amp; colour; quick N direct if no G draft is usable |
 | **T2** | run Python only | quick N direct (deterministic, no AI) |
-| **T3** | edit images with a model only | the model's edit, labelled "no deterministic checks" |
+| **T3** | edit images with a model only | the model's edit; it is not checked against your original, so you are asked to look at any text and signs yourself |
 | **T4** | neither | says in one line that it can't edit photos here |
 
 ---

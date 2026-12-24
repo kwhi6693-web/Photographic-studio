@@ -30,7 +30,7 @@
       <g transform="translate(640,88)" fill="#e9c46a"><path d="M0,-24 L6,-6 L24,0 L6,6 L0,24 L-6,6 L-24,0 L-6,-6 Z"/><circle cx="22" cy="-18" r="3.5"/><circle cx="-20" cy="18" r="2.5"/></g>
       <text x="640" y="150" text-anchor="middle" font-size="22" fill="#e9c46a" font-weight="600">G 出稿</text>
       <text x="640" y="182" text-anchor="middle" font-size="15" fill="#a9b1c3">AI 调光调色</text>
-      <text x="640" y="206" text-anchor="middle" font-size="15" fill="#a9b1c3">四条硬伤检查</text>
+      <text x="640" y="206" text-anchor="middle" font-size="15" fill="#a9b1c3">查结构画崩</text>
     </g>
     <g>
       <rect x="780" y="54" width="220" height="192" rx="14" fill="url(#card)" stroke="#2c3446"/>

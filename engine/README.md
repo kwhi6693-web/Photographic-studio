@@ -1,7 +1,7 @@
 # Photographic Studio engine (v2.3.1)
 
-The retouching pipeline as code. Same rules and the same deterministic tools as the skill (run in an LLM agent with image generation)
-(`photographic-studio/optional/*.py` stay the single source of truth), but the steps are run by code and the two
+The retouching pipeline as code. It runs the skill's v1.4 route and by default uses the tools archived in
+`legacy/v1.4/optional/`, not the current install package (`photographic-studio/`). The steps are run by code and the two
 judgement calls go to model APIs:
 
 | Step | Who | Notes |

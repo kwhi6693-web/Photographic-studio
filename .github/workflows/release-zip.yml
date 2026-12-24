@@ -1,0 +1,43 @@
+name: release-zip
+# Attaches photographic-studio.zip to a Release, under a fixed name, so the READMEs can link to
+# releases/latest/download/photographic-studio.zip. Run it by hand with a tag to add or replace the file.
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to package, for example v1.6.8
+        required: true
+        type: string
+permissions:
+  contents: write
+concurrency:
+  group: release-zip-${{ github.event.release.tag_name || inputs.tag }}
+jobs:
+  zip:
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ github.event.release.tag_name || inputs.tag }}
+          persist-credentials: false
+      - name: Build the zip, then unpack and check it
+        shell: bash
+        run: |
+          zip="$RUNNER_TEMP/photographic-studio.zip"
+          check="$RUNNER_TEMP/unpacked"
+          git archive --format=zip --output="$zip" HEAD photographic-studio
+          mkdir "$check"
+          unzip -q "$zip" -d "$check"
+          test "$(ls -A "$check")" = "photographic-studio"
+          cd "$check/photographic-studio"
+          sha256sum --check --strict --quiet SHA256SUMS.txt
+          diff <(cut -c67- SHA256SUMS.txt | sort) <(find . -type f ! -name SHA256SUMS.txt | cut -c3- | sort)
+          echo "checked: $(wc -l < SHA256SUMS.txt) files"
+      - name: Attach it to the Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$TAG" "$RUNNER_TEMP/photographic-studio.zip" --clobber --repo "$GITHUB_REPOSITORY"

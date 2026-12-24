@@ -3,7 +3,7 @@ import re
 
 import pytest
 
-from conftest import PKG
+from conftest import PKG, ROOT
 from test_v167 import baseline_v167  # noqa: F401  (fixture)
 
 SOURCES = [
@@ -86,3 +86,26 @@ def test_reading_prompt_crop_and_redraw_rules_match_v167(baseline_v167):  # noqa
             assert text(name) == page.read_text(encoding='utf-8'), name
     for name in ('reframe.py', 'check_g_output.py'):
         assert (PKG / 'optional' / name).read_bytes() == (old_package / 'optional' / name).read_bytes()
+
+
+START = {
+    'README.zh-CN.md': '按附件里的 Photographic Studio 修这张照片',
+    'README.zh-TW.md': '按附件裡的 Photographic Studio 修這張照片',
+    'README.md': 'Fix this photo with the attached Photographic Studio',
+}
+
+
+@pytest.mark.parametrize('name', START)
+def test_readme_has_no_version_badge_or_retired_wording(name):
+    page = (ROOT / name).read_text(encoding='utf-8')
+    badges = re.findall(r'<img src="https://img\.shields\.io/badge/([^"]+)" alt="([^"]+)"', page)
+    assert badges and not [badge for badge in badges if re.search(r'version|engine|\d+\.\d+', ' '.join(badge))]
+    assert not re.search(r'四条硬伤|四條硬傷|four[- ](?:hard[- ])?flaw|未做确定性检查|未做確定性檢查|no deterministic checks', page)
+    assert page.count(f'`{START[name]}`') == 2      # quick start and "Option 1"
+
+
+def test_diagrams_name_the_current_check():
+    for name, words in (('pipeline.svg', 'broken-structure check'), ('pipeline.zh-CN.svg', '查结构画崩'),
+                        ('pipeline.zh-TW.svg', '查結構畫崩')):
+        page = (ROOT / 'docs' / 'images' / name).read_text(encoding='utf-8')
+        assert words in page and not re.search('硬伤|硬傷|hard-flaw', page)
