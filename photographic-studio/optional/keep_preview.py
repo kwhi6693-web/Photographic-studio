@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Photographic Studio v1.6.7 - keep box preview. Usage: python3 keep_preview.py ORIGINAL PARAMS_JSON PREVIEW_PNG
+"""Photographic Studio v1.6.8 - keep box preview. Usage: python3 keep_preview.py ORIGINAL PARAMS_JSON PREVIEW_PNG
 Draws the brief's "keep" boxes on the original over a 10 x 10 grid (lines every 0.1, labelled on the edges), so the
 agent can look once and see whether every box really covers the sign, person or exhibit it names, before G is called.
 2026-11-25/26 batches: keep boxes listed the right things but several sat in empty sky or on the ceiling, and the
@@ -8,11 +8,12 @@ Pillow only (no numpy, no OpenCV). Boxes are numbered; the JSON report maps numb
 """
 import json, sys
 from pathlib import Path
-from PIL import Image, ImageDraw, ImageFont, ImageOps
+from PIL import Image, ImageDraw, ImageFont
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from keep_regions import regions_of   # noqa: E402  (same box parsing as the restore step)
+from ps_common import as_srgb   # noqa: E402  (v1.6.8: same colour reading as every other tool)
 
 LONG_SIDE = 1600
 COLOURS = [(255, 40, 40), (255, 200, 0), (0, 220, 255), (255, 0, 255), (60, 255, 60), (255, 140, 0)]
@@ -24,7 +25,7 @@ def main():
     source, params_path, out = sys.argv[1:]
     params = json.loads(Path(params_path).read_text(encoding='utf-8') or '{}')
     regions = regions_of(params)
-    image = ImageOps.exif_transpose(Image.open(source)).convert('RGB')
+    image = as_srgb(Image.open(source))
     image.thumbnail((LONG_SIDE, LONG_SIDE))
     width, height = image.size
     draw = ImageDraw.Draw(image)
@@ -52,7 +53,7 @@ def main():
                   stroke_width=3, stroke_fill=(0, 0, 0))
         report.append({'number': number, 'what': region['what'], 'box': region['box'], 'mode': region['mode']})
     image.save(out)
-    print(json.dumps({'tool': 'keep_preview.py v1.6.7', 'preview': str(out), 'boxes': report,
+    print(json.dumps({'tool': 'keep_preview.py v1.6.8', 'preview': str(out), 'boxes': report,
                       'verdict': 'LOOK: check every numbered box covers what it names; fix the brief and redraw'
                                  if report else 'NO_REGIONS: nothing to protect - say why in one line'},
                      ensure_ascii=False, indent=1))

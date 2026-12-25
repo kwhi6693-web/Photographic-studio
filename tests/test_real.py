@@ -6,6 +6,7 @@ import numpy as np
 import pytest
 import synth
 from conftest import L, ROOT, detail, load, run_tool
+from ps_common import load_rgb
 
 REAL = ROOT / 'tests' / 'fixtures' / 'real'
 FILES = {p.stem: p for p in sorted(REAL.iterdir()) if p.suffix in ('.png', '.jpg')}
@@ -68,7 +69,7 @@ def test_vase_rims_no_longer_harsh(tmp_path, finish):
 
 
 def edit(name, defect):
-    a = load(FILES[name])
+    a = load_rgb(FILES[name])   # v1.6.8: the defect is painted on the colours the checker sees (P3 -> sRGB)
     return synth.invented_spotlight(a, *SPOT[name]) if defect == 'invented_spotlight' else getattr(synth, defect)(a)
 
 

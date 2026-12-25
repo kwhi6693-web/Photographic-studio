@@ -3,6 +3,7 @@ import json
 import numpy as np
 from conftest import ROOT, run_tool, load
 from ps_common import srgb_to_lab, blur
+from test_v167 import save_untagged, standard_srgb
 
 REAL = ROOT / 'tests' / 'fixtures' / 'real'
 RG = ROOT / 'tests' / 'fixtures' / 'real_g'
@@ -70,7 +71,9 @@ def test_no_regions_changes_nothing(tmp_path):
     src = REAL / '03_canal.jpg'
     rj = tmp_path / 'r.json'; rj.write_text('{"keep": []}')
     out = tmp_path / 'o.png'; run_tool('keep_regions.py', src, src, out, rj)
-    assert np.abs(load(out) - load(src)).max() <= 1 / 255
+    # v1.6.8: this photo is Display P3, so "nothing changed" means equal to the photo converted to sRGB
+    converted = save_untagged(standard_srgb(src), tmp_path / 'converted.png')
+    assert np.abs(load(out) - load(converted)).max() <= 1 / 255
 
 
 def test_finish_applies_keep_before_the_checks(tmp_path):

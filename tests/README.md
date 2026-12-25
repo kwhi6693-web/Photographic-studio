@@ -20,11 +20,16 @@ The tools are run unmodified, each as its own process, the way an agent runs the
 | `test_engine.py` | The engine replays recorded runs offline and takes the same routes; a missing key is reported, never called; the brief is clamped and portraits stop; eval harness, HTTP service and full-resolution output work |
 | `test_full_res.py` | `full_res.py` carries an edit made at a smaller size back to the original's size with the original's detail |
 | `test_selfcheck.py` | `selfcheck.py` lists only the libraries the tools need |
+| `test_v168.py` | v1.6.8 colour reading: untagged and sRGB photos match v1.6.7 pixel for pixel on all three routes; a Display P3 photo equals v1.6.7 run on the converted original; a broken tag still delivers |
+| `test_v168_docs.py` | The fixed Chinese and English delivery lines are all there, and the reading, prompt, crop and redraw rules match v1.6.7 |
+| `test_release_zip.py` | The build-and-check step of `release-zip.yml`, run for real; a changed or unlisted file stops it |
 | `test_real.py` | The same questions on the owner's ten real photos (`fixtures/real/`), including the originals of all six taste samples; every defect tested there was first judged by eye. It also feeds the six approved finals in as G and requires that the glow check stays quiet on them |
 
 ## v1.6.7 pixel compatibility
 
 The pixel regression fetches the v1.6.6 tag at depth 1 in a temporary Git repository and verifies its pinned commit before running it. The real-fixture false-positive test is independent of that baseline. When a later PR intentionally changes output pixels, list the affected fixtures and expected changes in the PR and explicitly update the pixel baseline.
+
+v1.6.8 does so for Display P3 originals, which are now converted to sRGB first. In `test_v167.py`, `b2_01`–`b2_04` and `10_cafe_counter` are compared with v1.6.7 run on the converted original; every other fixture keeps the v1.6.6 comparison. In `test_keep_regions.py`, the `03_canal` "nothing changed" check compares with the converted original.
 
 ## Known gaps
 
