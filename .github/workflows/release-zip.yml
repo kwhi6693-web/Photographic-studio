@@ -1,6 +1,8 @@
 name: release-zip
 # Attaches photographic-studio.zip to a Release, under a fixed name, so the READMEs can link to
 # releases/latest/download/photographic-studio.zip. Run it by hand with a tag to add or replace the file.
+# Every release, even a wording-only one, must first set SKILL_VERSION in pipeline.py to the tag. If they differ,
+# no zip is uploaded and the README download links break until it is.
 on:
   release:
     types: [published]

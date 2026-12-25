@@ -82,6 +82,8 @@ def test_failed_or_missing_photos_and_the_receipt_lines():
         assert f'`{line}`' in page
     assert '效果不好的图' not in page
     assert '第三行照导演单记“看点｜风格”' in text('SKILL.md')
+    for name in ('SKILL.md', 'references/delivery.md'):      # photo 3 must not be called photo 2 when photo 2 failed
+        assert '按用户发图的顺序编号，没修成的也占号' in text(name)
 
 
 def test_examples_do_not_leak_working_words():
