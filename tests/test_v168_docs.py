@@ -10,8 +10,8 @@ SOURCES = [
     '这张由 AI 重画，招牌和行人用回了原片。',
     '这张由 AI 重画。',
     '细节都来自原片，只借了 AI 的光和颜色。',
-    'AI 画的那稿没达标，这张没用它，只在原片上调了光和颜色。',
-    '这张没经 AI 重画，直接在原片上调了光和颜色。',
+    'AI 画的那稿没达标，这张没用它，是直接在原片上修的。',
+    '这张没经 AI 重画，是直接在原片上修的。',
     '这张由 AI 直接重画，没和原片核对细节，文字和招牌请你看一眼。',
 ]
 FIXED = [
@@ -21,6 +21,7 @@ FIXED = [
     '上面的图都不是成片，请存下面写着“存这张”的。',
     '存进相册：点开成片链接，存到“文件” → 在“文件”里打开 → 分享 → 存储图像。',
     '存进相册：点开上面这张图，直接保存就行。',
+    '存进相册：逐张点开上面的图，直接保存就行。',
 ]
 ENGLISH = [
     'Finished photo (save this one)',
@@ -33,11 +34,16 @@ ENGLISH = [
     'This photo was redrawn by AI; the signs and people are from your original.',
     'This photo was redrawn by AI.',
     'All the detail is from your original; only the light and colour come from AI.',
-    'The AI draft wasn\'t good enough, so this one doesn\'t use it: only the light and colour of your original were adjusted.',
-    'Not redrawn by AI: only the light and colour of your original were adjusted.',
-    'This photo was redrawn by AI and not checked against your original. Please check any text and signs.',
+    'The AI draft wasn\'t good enough, so this one doesn\'t use it; it was edited directly from your original.',
+    'Not redrawn by AI; edited directly from your original.',
+    'This photo was redrawn by AI, and its details were not checked against your original. Please check any text and signs.',
     'To save to Photos: tap the finished photo link and save it to Files → open it in Files → Share → Save Image.',
     'To save to Photos: open the picture above and save it.',
+    'To save to Photos: open each picture above and save it.',
+    'Photo 1:',
+    'Photo 2 couldn\'t be edited this time: (one short reason), so there is no finished photo for it.',
+    'You can try sending this photo again on its own.',
+    'Photo 2 didn\'t arrive. Please send it again.',
 ]
 
 
@@ -62,6 +68,20 @@ def test_two_drafts_of_one_photo_have_a_signpost_and_sources_follow_what_was_pro
     page = text('references/delivery.md')
     for line in (SOURCES[0], 'This photo was redrawn by AI; the signs and people are from your original.'):
         assert f'`{line}`（按实际保护的东西写）' in page
+
+
+def test_sources_never_claim_that_only_light_and_colour_changed():
+    """Quick N crops too, so "only light and colour" can be false."""
+    for name in ('SKILL.md', 'references/delivery.md'):
+        assert not re.search(r'只在原片上调了|only the light and colour of your original', text(name))
+
+
+def test_failed_or_missing_photos_and_the_receipt_lines():
+    page = text('references/delivery.md')
+    for line in ('第 2 张这次没修成：（一句原因），所以没有成片。', '可以把这张单独再发一次试试。', '第 2 张没有收到，请再发一次。'):
+        assert f'`{line}`' in page
+    assert '效果不好的图' not in page
+    assert '第三行照导演单记“看点｜风格”' in text('SKILL.md')
 
 
 def test_examples_do_not_leak_working_words():

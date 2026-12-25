@@ -273,7 +273,7 @@ It looks at what the host can do first, then decides how to work:
 |:--:|---|---|
 | **T1** | edit images with a model **and** run Python | G direct + detail restore, or original pixels + G light &amp; colour; quick N direct if no G draft is usable |
 | **T2** | run Python only | quick N direct (deterministic, no AI) |
-| **T3** | edit images with a model only | the model's edit; it is not checked against your original, so you are asked to look at any text and signs yourself |
+| **T3** | edit images with a model only | the model's edit; its details are not checked against your original, so you are asked to look at any text and signs yourself |
 | **T4** | neither | says in one line that it can't edit photos here |
 
 ---

@@ -17,7 +17,7 @@
 | ⑤ 中间稿链接 | `中间稿（AI 画的，对照用）` | 成片用到 AI 稿时（T3 除外） |
 | ⑥ 存图说明 | 怎么存进相册 | 整条回复最后写一次，T3 用自己的说法（见“存进手机照片”） |
 
-T3 没有代码环境，给不出 .jpg 链接，也没有单独的中间稿，只写 ③④⑥。
+T3 没有代码环境，给不出 .jpg 链接，也没有单独的中间稿，只写 ③④⑥。一次修多张时，每张的 ③ 前面写 `第 1 张：`、`第 2 张：`……，按图片显示的顺序。
 
 ### 改动句
 
@@ -34,8 +34,8 @@ T3 没有代码环境，给不出 .jpg 链接，也没有单独的中间稿，�
 | G 直出 + 细节贴回，有保护框 | `这张由 AI 重画，招牌和行人用回了原片。`（按实际保护的东西写） |
 | G 直出 + 细节贴回，没有保护框 | `这张由 AI 重画。` |
 | 原片像素 + G 光色 | `细节都来自原片，只借了 AI 的光和颜色。` |
-| N 直出，AI 稿没用上 | `AI 画的那稿没达标，这张没用它，只在原片上调了光和颜色。` |
-| N 直出，没调用 G | `这张没经 AI 重画，直接在原片上调了光和颜色。` |
+| N 直出，AI 稿没用上 | `AI 画的那稿没达标，这张没用它，是直接在原片上修的。` |
+| N 直出，没调用 G | `这张没经 AI 重画，是直接在原片上修的。` |
 | G（T3，未检查） | `这张由 AI 直接重画，没和原片核对细节，文字和招牌请你看一眼。` |
 
 ### 路标
@@ -47,7 +47,7 @@ T3 没有代码环境，给不出 .jpg 链接，也没有单独的中间稿，�
 
 ### 没修成或漏了照片
 
-- 没修成：`第 2 张这次没修成：（一句原因）。这张先不给成片，免得给你效果不好的图。`
+- 没修成：`第 2 张这次没修成：（一句原因），所以没有成片。` 只有一张时去掉“第 2 张”。
   重试有用时再加一句：`可以把这张单独再发一次试试。` 重试没用时（例如照片以人像为主）不加。
 - 没收到：`第 2 张没有收到，请再发一次。`
 - `batch_check.py` 的 `lines`、`notes` 要如实转成人话，不能省略，也不原样贴技术标签。
@@ -67,7 +67,7 @@ G、N、T1–T4、keep、导演单、回执、路线、哨兵、直出、贴回�
   `存进相册：点开成片链接，存到“文件” → 在“文件”里打开 → 分享 → 存储图像。`
 
   用户设置过“存到照片”快捷指令的，可以在分享里直接选它。
-- **T3**：对话里显示的就是成片。写 `存进相册：点开上面这张图，直接保存就行。`，不写“文件”那几步。补抽过、上面有两张时，写明存最后一张。
+- **T3**：对话里显示的就是成片。写 `存进相册：点开上面这张图，直接保存就行。`，不写“文件”那几步。一次修多张时改写 `存进相册：逐张点开上面的图，直接保存就行。` 某张补抽过、有两张图时，写明存它的最后一张。
 - **桌面网页、本地 agent**：直接给文件下载即可，不写手机存图说明。
 - 其他宿主没有实测：如实给出真实文件，不保证能一步存进照片。
 
@@ -86,11 +86,16 @@ README 让用户找 “save this one”，所以英文不能由模型自由翻�
 | G 直出，有保护框 | `This photo was redrawn by AI; the signs and people are from your original.`（按实际保护的东西写） |
 | G 直出，没有保护框 | `This photo was redrawn by AI.` |
 | 原片像素 + G 光色 | `All the detail is from your original; only the light and colour come from AI.` |
-| N 直出，AI 稿没用上 | `The AI draft wasn't good enough, so this one doesn't use it: only the light and colour of your original were adjusted.` |
-| N 直出，没调用 G | `Not redrawn by AI: only the light and colour of your original were adjusted.` |
-| T3 | `This photo was redrawn by AI and not checked against your original. Please check any text and signs.` |
+| N 直出，AI 稿没用上 | `The AI draft wasn't good enough, so this one doesn't use it; it was edited directly from your original.` |
+| N 直出，没调用 G | `Not redrawn by AI; edited directly from your original.` |
+| T3 | `This photo was redrawn by AI, and its details were not checked against your original. Please check any text and signs.` |
 | 存图：ChatGPT iPhone | `To save to Photos: tap the finished photo link and save it to Files → open it in Files → Share → Save Image.` |
 | 存图：T3 | `To save to Photos: open the picture above and save it.` |
+| 存图：T3，一次修多张 | `To save to Photos: open each picture above and save it.` |
+| T3 一次修多张时的编号 | `Photo 1:` |
+| 没修成 | `Photo 2 couldn't be edited this time: (one short reason), so there is no finished photo for it.`（只有一张时把 `Photo 2` 换成 `This photo`） |
+| 没修成，重试有用时再加 | `You can try sending this photo again on its own.` |
+| 没收到 | `Photo 2 didn't arrive. Please send it again.` |
 
 ## 完整例子
 
@@ -124,7 +129,7 @@ README 让用户找 “save this one”，所以英文不能由模型自由翻�
 >
 > **成片（存这张）**：成片_01.jpg
 > 去掉了灰蒙蒙的感觉，天空和墙面分得更开。
-> AI 画的那稿没达标，这张没用它，只在原片上调了光和颜色。
+> AI 画的那稿没达标，这张没用它，是直接在原片上修的。
 >
 > 存进相册：……
 

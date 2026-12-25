@@ -2,6 +2,7 @@
 
 Not covered here: the triggers and the upload, which only exist on GitHub."""
 import os
+import re
 import shutil
 import subprocess
 import textwrap
@@ -13,14 +14,17 @@ WORKFLOW = (ROOT / '.github' / 'workflows' / 'release-zip.yml').read_text(encodi
 URL = 'https://github.com/kwhi6693-web/Photographic-studio/releases/latest/download/photographic-studio.zip'
 
 
-def build(repository, temp):
+VERSION = re.search(r"^SKILL_VERSION = '(.+)'$", (PKG / 'optional' / 'pipeline.py').read_text(encoding='utf-8'), re.M).group(1)
+
+
+def build(repository, temp, tag=VERSION):
     start = WORKFLOW.index('        run: |\n') + len('        run: |\n')
     script = textwrap.dedent(WORKFLOW[start:WORKFLOW.index('      - name: Attach it to the Release')])
     assert 'git archive' in script and 'sha256sum' in script
     temp.mkdir()
     # the options GitHub uses for `shell: bash`
     return subprocess.run(['bash', '--noprofile', '--norc', '-eo', 'pipefail', '-c', script], cwd=repository,
-                          env={**os.environ, 'RUNNER_TEMP': str(temp)}, capture_output=True, text=True)
+                          env={**os.environ, 'RUNNER_TEMP': str(temp), 'TAG': tag}, capture_output=True, text=True)
 
 
 def package_repository(folder):
@@ -59,6 +63,13 @@ def test_changed_or_unlisted_file_stops_the_upload(tmp_path):
     for folder in (changed, unlisted):
         commit(folder)
         assert build(folder, tmp_path / f'runner-{folder.name}').returncode != 0
+
+
+def test_tag_that_is_not_the_packaged_version_stops_the_upload(tmp_path):
+    folder = package_repository(tmp_path / 'repo')
+    commit(folder)
+    result = build(folder, tmp_path / 'runner', tag='v0.0.1')
+    assert result.returncode != 0 and 'does not match SKILL_VERSION' in result.stdout
 
 
 def test_fixed_name_and_readme_links():

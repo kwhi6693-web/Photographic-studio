@@ -234,8 +234,8 @@ def sha256(p):
 
 def as_srgb(im):
     """v1.6.8: upright RGB image in sRGB. A tagged photo that is not sRGB (Display P3 on iPhone) is converted; no tag or
-    an sRGB tag skips the conversion, so those pixels do not change. A broken tag, or a Pillow without the colour
-    module, reads the photo the way v1.6.7 did."""
+    an sRGB tag skips the conversion, so those pixels do not change. A tag that cannot be opened, or a Pillow without
+    the colour module, reads the photo the way v1.6.7 did."""
     icc = im.info.get('icc_profile')
     im = ImageOps.exif_transpose(im).convert('RGB')
     if icc:

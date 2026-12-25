@@ -36,7 +36,8 @@ jobs:
           cd "$check/photographic-studio"
           sha256sum --check --strict --quiet SHA256SUMS.txt
           diff <(cut -c67- SHA256SUMS.txt | sort) <(find . -type f ! -name SHA256SUMS.txt | cut -c3- | sort)
-          echo "checked: $(wc -l < SHA256SUMS.txt) files"
+          grep -qxF "SKILL_VERSION = '$TAG'" optional/pipeline.py || { echo "::error::$TAG does not match SKILL_VERSION in pipeline.py"; exit 1; }
+          echo "checked: $(wc -l < SHA256SUMS.txt) files, $TAG"
       - name: Attach it to the Release
         env:
           GH_TOKEN: ${{ github.token }}
