@@ -10,8 +10,8 @@ SOURCES = [
     '这张由 AI 重画，招牌和行人用回了原片。',
     '这张由 AI 重画。',
     '细节都来自原片，只借了 AI 的光和颜色。',
-    'AI 画的那稿没达标，这张没用它，是直接在原片上修的。',
-    '这张没经 AI 重画，是直接在原片上修的。',
+    'AI 稿没达标，这张是直接在原片上修的。',
+    '这张没用 AI 重画，是直接在原片上修的。',
     '这张由 AI 直接重画，没和原片核对细节，文字和招牌请你看一眼。',
 ]
 FIXED = [
@@ -34,16 +34,16 @@ ENGLISH = [
     'This photo was redrawn by AI; the signs and people are from your original.',
     'This photo was redrawn by AI.',
     'All the detail is from your original; only the light and colour come from AI.',
-    'The AI draft wasn\'t good enough, so this one doesn\'t use it; it was edited directly from your original.',
-    'Not redrawn by AI; edited directly from your original.',
-    'This photo was redrawn by AI, and its details were not checked against your original. Please check any text and signs.',
+    'The AI draft wasn\'t good enough, so this photo was edited directly from your original instead.',
+    'This photo wasn\'t redrawn by AI—it was edited directly from your original.',
+    'This photo was redrawn by AI, and the details weren\'t checked against your original. Please take a quick look at any text or signs.',
     'To save to Photos: tap the finished photo link and save it to Files → open it in Files → Share → Save Image.',
     'To save to Photos: open the picture above and save it.',
     'To save to Photos: open each picture above and save it.',
     'Photo 1:',
-    'Photo 2 couldn\'t be edited this time: (one short reason), so there is no finished photo for it.',
+    'Photo 2 couldn\'t be edited this time—(one short reason)—so there\'s no finished photo.',
     'You can try sending this photo again on its own.',
-    'Photo 2 didn\'t arrive. Please send it again.',
+    'Photo 2 didn\'t come through. Please send it again.',
 ]
 
 

@@ -34,8 +34,8 @@ T3 没有代码环境，给不出 .jpg 链接，也没有单独的中间稿，�
 | G 直出 + 细节贴回，有保护框 | `这张由 AI 重画，招牌和行人用回了原片。`（按实际保护的东西写） |
 | G 直出 + 细节贴回，没有保护框 | `这张由 AI 重画。` |
 | 原片像素 + G 光色 | `细节都来自原片，只借了 AI 的光和颜色。` |
-| N 直出，AI 稿没用上 | `AI 画的那稿没达标，这张没用它，是直接在原片上修的。` |
-| N 直出，没调用 G | `这张没经 AI 重画，是直接在原片上修的。` |
+| N 直出，AI 稿没用上 | `AI 稿没达标，这张是直接在原片上修的。` |
+| N 直出，没调用 G | `这张没用 AI 重画，是直接在原片上修的。` |
 | G（T3，未检查） | `这张由 AI 直接重画，没和原片核对细节，文字和招牌请你看一眼。` |
 
 ### 路标
@@ -86,16 +86,16 @@ README 让用户找 “save this one”，所以英文不能由模型自由翻�
 | G 直出，有保护框 | `This photo was redrawn by AI; the signs and people are from your original.`（按实际保护的东西写） |
 | G 直出，没有保护框 | `This photo was redrawn by AI.` |
 | 原片像素 + G 光色 | `All the detail is from your original; only the light and colour come from AI.` |
-| N 直出，AI 稿没用上 | `The AI draft wasn't good enough, so this one doesn't use it; it was edited directly from your original.` |
-| N 直出，没调用 G | `Not redrawn by AI; edited directly from your original.` |
-| T3 | `This photo was redrawn by AI, and its details were not checked against your original. Please check any text and signs.` |
+| N 直出，AI 稿没用上 | `The AI draft wasn't good enough, so this photo was edited directly from your original instead.` |
+| N 直出，没调用 G | `This photo wasn't redrawn by AI—it was edited directly from your original.` |
+| T3 | `This photo was redrawn by AI, and the details weren't checked against your original. Please take a quick look at any text or signs.` |
 | 存图：ChatGPT iPhone | `To save to Photos: tap the finished photo link and save it to Files → open it in Files → Share → Save Image.` |
 | 存图：T3 | `To save to Photos: open the picture above and save it.` |
 | 存图：T3，一次修多张 | `To save to Photos: open each picture above and save it.` |
 | T3 一次修多张时的编号 | `Photo 1:` |
-| 没修成 | `Photo 2 couldn't be edited this time: (one short reason), so there is no finished photo for it.`（只有一张时把 `Photo 2` 换成 `This photo`） |
+| 没修成 | `Photo 2 couldn't be edited this time—(one short reason)—so there's no finished photo.`（只有一张时把 `Photo 2` 换成 `This photo`） |
 | 没修成，重试有用时再加 | `You can try sending this photo again on its own.` |
-| 没收到 | `Photo 2 didn't arrive. Please send it again.` |
+| 没收到 | `Photo 2 didn't come through. Please send it again.` |
 
 ## 完整例子
 
@@ -129,7 +129,7 @@ README 让用户找 “save this one”，所以英文不能由模型自由翻�
 >
 > **成片（存这张）**：成片_01.jpg
 > 去掉了灰蒙蒙的感觉，天空和墙面分得更开。
-> AI 画的那稿没达标，这张没用它，是直接在原片上修的。
+> AI 稿没达标，这张是直接在原片上修的。
 >
 > 存进相册：……
 
