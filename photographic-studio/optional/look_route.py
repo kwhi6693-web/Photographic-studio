@@ -7,6 +7,9 @@ Used by pipeline.py --g-direct, never by hand:
     (an exhibit that fills the picture: G direct would paste most of it back anyway);
   * when G direct fails for good (draw 2, or any other hard failure), before quick N;
   * v1.6.8: when the G direct photo would have been far too dark (g_first.too_dark).
+Keep boxes: every pixel here is the original's, so a box needs no protection of its own and changes nothing, except around
+lettering (is_sign), which look_finish.py keeps from getting darker. After a lift every box is measured (keep_edges): a
+sign box that would show as a patch is let go, and a photo with a visible patch is not delivered.
 2026-11-26 regression (photos 02 glass sunflower, 03 lantern eaves; both G draws rejected): this route beat the quick N
 that was delivered on both; the sentinels on its output read 1.02-1.17 (G direct drafts 1.59-1.66 texture, 2.40-4.04
 dark detail). With two G drafts it uses the one whose own texture sentinel is lower.
@@ -15,6 +18,7 @@ the lattice sank into black). The result's median L* is kept at no less than 55 
 v1.6.6: night scenes and very dark originals use night transfer; crops must meet the quick N limits.
 Pure numpy + Pillow apart from look_transfer.py itself (OpenCV or the cvlite stand-in). About 10-20 s.
 """
+import re
 import tempfile
 from pathlib import Path
 import numpy as np
@@ -24,10 +28,18 @@ from look_finish import finish
 from ps_common import load_rgb, save_png, srgb_to_lab
 from pipeline import reframe_args, tool
 from quick_n import MIN_AREA, MIN_LONG_SIDE
-from redraw_checks import check_candidate
+from redraw_checks import EDGE_RETRY, EDGE_STOP, check_candidate, keep_edges
 
 DARK_MEDIAN, DARK_L, DARK_SHARE = 15.0, 20.0, 0.60
 KEEP_AREA_MAX = 0.40
+SIGN = re.compile('[匾額额碑籤签]|[联聯](?![合排系接])|牌(?![坊楼樓])|(?<!十)字|[标標][识識志誌牌语語]|印章|[贴貼][纸紙]|海[报報]|[横橫]幅|幌子|'
+                  r'\b(signs?|signage|signboards?|text|letter(s|ing)?|plaques?|captions?|labels?|logos?|inscriptions?|'
+                  r'couplets?|banners?|posters?)\b', re.I)
+
+
+def is_sign(what):
+    """Does the brief's own description of a keep box name a sign or lettering?"""
+    return bool(SIGN.search(what or ''))
 
 
 def keep_area(regions, shape=(200, 200)):
@@ -102,8 +114,24 @@ def run(source, drafts, params, output, reason, genre=None):
         original = load_rgb(source)
         regions = regions_of(params)
         # boxes over most of the frame are the subject itself (an exhibit), not lettering to hold at its brightness
-        boxes = [] if keep_area(regions) > KEEP_AREA_MAX else [region['box'] for region in regions]
-        finished, steps['dark_floor'] = finish(original, load_rgb(chosen), load_rgb(looked), boxes)
+        signs = [] if keep_area(regions) > KEEP_AREA_MAX else [region for region in regions if is_sign(region['what'])]
+        draft, look = load_rgb(chosen), load_rgb(looked)
+        finished, steps['dark_floor'] = finish(original, draft, look, [region['box'] for region in signs])
+        if steps['dark_floor']['lifted'] and regions:          # without a lift the boxes play no part
+            edges = keep_edges(original, finished, regions)
+            patch = [region for region, edge in zip(regions, edges) if region in signs and (edge['step'] or 0) > EDGE_RETRY]
+            if patch:
+                kept = [region['box'] for region in signs if region not in patch]
+                finished, steps['dark_floor'] = finish(original, draft, look, kept)
+                edges = keep_edges(original, finished, regions)
+            worst = max(edges, key=lambda edge: edge['step'] or 0)
+            steps['keep_edges'] = {'worst': worst['step'], 'worst_what': worst['what'], 'limit': EDGE_STOP,
+                                   'signs': [region['what'] for region in signs],
+                                   'released': [region['what'] for region in patch], 'boxes': edges}
+            if (worst['step'] or 0) > EDGE_STOP:
+                steps['keep_failure'] = f"keep box stands out: {worst['what']} {worst['step']}"
+                steps['verdict'] = 'FAILED: ' + steps['keep_failure']
+                return steps
         current, source_grid = folder / 'finished.png', folder / 'source.png'
         save_png(finished, current)
         save_png(original, source_grid)

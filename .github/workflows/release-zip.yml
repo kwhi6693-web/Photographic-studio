@@ -37,7 +37,8 @@ jobs:
           test "$(ls -A "$check")" = "photographic-studio"
           cd "$check/photographic-studio"
           sha256sum --check --strict --quiet SHA256SUMS.txt
-          diff <(cut -c67- SHA256SUMS.txt | sort) <(find . -type f ! -name SHA256SUMS.txt | cut -c3- | sort)
+          diff <(cut -c67- SHA256SUMS.txt | sort) <(find . -type f ! -name SHA256SUMS.txt ! -name COMMIT | cut -c3- | sort)
+          test "$(cat COMMIT)" = "$(git -C "$GITHUB_WORKSPACE" rev-parse HEAD)"
           grep -qxF "SKILL_VERSION = '$TAG'" optional/pipeline.py || { echo "::error::$TAG does not match SKILL_VERSION in pipeline.py"; exit 1; }
           echo "checked: $(wc -l < SHA256SUMS.txt) files, $TAG"
       - name: Attach it to the Release

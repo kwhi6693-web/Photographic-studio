@@ -24,12 +24,13 @@ def build(repository, temp, tag=VERSION):
     temp.mkdir()
     # the options GitHub uses for `shell: bash`
     return subprocess.run(['bash', '--noprofile', '--norc', '-eo', 'pipefail', '-c', script], cwd=repository,
-                          env={**os.environ, 'RUNNER_TEMP': str(temp), 'TAG': tag}, capture_output=True, text=True)
+                          env={**os.environ, 'RUNNER_TEMP': str(temp), 'TAG': tag, 'GITHUB_WORKSPACE': str(repository)}, capture_output=True, text=True)
 
 
 def package_repository(folder):
     shutil.copytree(PKG, folder / 'photographic-studio', ignore=shutil.ignore_patterns('__pycache__'))
     (folder / 'outside.txt').write_text('not part of the package')
+    shutil.copy(ROOT / '.gitattributes', folder)
     return folder
 
 
@@ -51,6 +52,8 @@ def test_zip_holds_exactly_the_package(tmp_path):
         packed = {name.split('/', 1)[1]: archive.read(name) for name in names}
     actual = {p.relative_to(PKG).as_posix(): p.read_bytes() for p in PKG.rglob('*')
               if p.is_file() and '__pycache__' not in p.parts}
+    head = subprocess.run(['git', 'rev-parse', 'HEAD'], cwd=folder, check=True, capture_output=True, text=True).stdout
+    assert packed.pop('COMMIT').decode() == head and actual.pop('COMMIT') == b'$Format:%H$\n'
     assert packed == actual
 
 

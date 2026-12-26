@@ -8,7 +8,7 @@ from conftest import ROOT, load, run_tool
 
 FIXTURES = ROOT / 'tests' / 'fixtures'
 OLD_TOP = {'tool', 'backend', 'steps', 'next', 'output', 'verdict'}
-SUMMARY = {'skill_version', 'mode', 'source_file', 'source_size', 'output_size', 'output_exists', 'g_draw',
+SUMMARY = {'skill_version', 'commit', 'mode', 'source_file', 'source_size', 'output_size', 'output_exists', 'g_draw',
            'status', 'label', 'reframed', 'missing', 'unknown_options'}
 
 

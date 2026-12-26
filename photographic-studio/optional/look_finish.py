@@ -13,7 +13,8 @@ When the floor is needed, in this order, later rules win:
   4 dark         in the dark always the photo's own colour
   5 blue sky     one broad gradient of G's sky tone laid on the photo's own sky, skipping rule 1; a clear sky that gets
                  darker gets bluer, however grey G drew it
-  6 lettering    inside the content boxes: no sky, and dim lettering is never darker than in the photo
+  6 lettering    inside the boxes around signs: no sky, and dim lettering is never darker than in the photo. Other keep
+                 boxes (twigs, fruit, people) do not come here: held as well, they stood out as bright squares
 When it is not needed, brightness stays as it is and only dark colours that neither the photo nor G has are taken back.
 
 Every weight is a smooth function of the photo's own colour and brightness, not of a region: the first draft marked regions,
@@ -172,7 +173,7 @@ def lay_sky(photo, look, L0, L, share, found):
 
 
 def finish(original, draft, looked, boxes=()):
-    """original, draft (G) and looked (look_transfer's result): sRGB 0-1. boxes: content boxes, 0-1 fractions.
+    """original, draft (G) and looked (look_transfer's result): sRGB 0-1. boxes: around signs and lettering, 0-1 fractions.
     Returns the finished picture and a report. Without a registration G's colours cannot be compared with the photo's:
     a photo that does not need the floor stays as it is, one that does is finished in its own colours."""
     h, w = original.shape[:2]
