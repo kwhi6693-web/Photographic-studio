@@ -8,7 +8,8 @@ lifted, G's low chroma stayed, and the photo turned grey (2026-12-26 garden: bam
 When the floor is needed, in this order, later rules win:
   1 brightness   one smooth curve: the brighter a tone is in the photo, the closer it returns to the photo; shadows keep
                  G's depth. Colour keeps its proportion while it is lifted.
-  2 colour       G's colour for the KINDS of colour G drew faithfully, the photo's own for the kinds it redrew (foliage)
+  2 colour       G's colour for the KINDS of colour G drew faithfully, the photo's own for the kinds it redrew (foliage).
+                 Sunlit warm things take G's light, but what has a clear colour of its own (a golden mat) keeps its hue
   3 vivid        what is vivid in the photo does not get more vivid (warm sunlit stone is exempt)
   4 dark         in the dark always the photo's own colour
   5 blue sky     one broad gradient of G's sky tone laid on the photo's own sky, skipping rule 1; a clear sky that gets
@@ -35,6 +36,7 @@ LIT, LIT_RAMP = 0.92, (3, 40)            # rule 1: share returned in the brighte
 FAITHFUL = (0.10, 0.08)                  # rule 2: confidence where G's colour starts to count, and the width of the ramp
 FAR = (4.0, 0.70)                        # rule 2: G's colour may differ by 4 + 0.7 x the photo's own chroma
 VIVID = (2.1, 0.98, 0.24, 0.48)          # rule 3: saturation limit falls from 2.1x to 0.98x between these saturations
+TURN, COLOURED = 4.0, (25, 40)            # rule 2: degrees G may turn the hue of a sunlit thing with a clear colour of its own (chroma)
 DARK = (14, 26)                          # rule 4: L* below / above which the photo's / G's colour is used
 SKY_MIN = 0.45                           # rule 5: the sky keeps at least this share of its luminance
 SKY_DEPTH, SKY_VIVID = 0.80, 0.50        # rule 5: how much of a clear sky's natural deepening it gets, and up to which saturation
@@ -232,6 +234,16 @@ def finish(original, draft, looked, boxes=()):
     warm = ramp(blur(lab0[..., 2], 2), 3, 12) * ramp(blur(lab0[..., 1], 2), -7, -1) * ramp(blur(L0, 2), 40, 56)
     use = np.maximum(use, warm)
     use = use * np.minimum(1, (FAR[0] + FAR[1] * wide_blur(f32(chroma0), 6)) / np.maximum(apart, 1e-3))
+    # lifted back to the photo's brightness, G's dark amber on a golden mat would come out pink
+    # (averaged over the warm pixels only: blue glaze beside a gold rim would turn the rim green)
+    angle = lambda lab: np.arctan2(wide_blur(f32(lab[..., 2] * warm), 6), wide_blur(f32(lab[..., 1] * warm), 6))
+    turn = np.angle(np.exp(1j * (angle(la) - angle(lab0))))
+    limit = np.deg2rad(TURN)
+    back = f32((turn - np.clip(turn, -limit, limit)) * ramp(wide_blur(f32(chroma0), 6), *COLOURED) * warm)
+    kept = la.copy()
+    kept[..., 1] = la[..., 1] * np.cos(back) + la[..., 2] * np.sin(back)
+    kept[..., 2] = la[..., 2] * np.cos(back) - la[..., 1] * np.sin(back)
+    theirs = np.where((np.abs(back) > 1e-4)[..., None], np.maximum(lab_to_lin(kept), 0), theirs)
     # 4: comes after rule 2, so it wins
     use = use * ramp(blur(L0, 1.5), *DARK)
     # 3

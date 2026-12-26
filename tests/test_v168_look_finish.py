@@ -341,3 +341,39 @@ def test_draft_that_cannot_be_registered_does_not_stop_the_finish(monkeypatch, l
     result, report = look_finish.finish(photo, photo, look)
     assert report['registered'] is False and np.isfinite(result).all()
     assert np.array_equal(result, look) if level == .5 else report['lifted'] and result.mean() > 1.5 * look.mean()
+
+
+def warm_scene(object0, object1):
+    """A warm object in the sun on a grey wall: its Lab in the photo and in the look."""
+    photo, look = np.zeros((480, 640, 3)), np.zeros((480, 640, 3))
+    photo[:], look[:] = (40, 0, 3), (14, 1, 3)
+    photo[180:320, 160:480], look[180:320, 160:480] = object0, object1
+    return picture(photo), picture(look)
+
+
+@pytest.mark.parametrize('object0,object1,expected', [
+    ((79, 5, 55), (51, 13, 32), (80, 82)),       # a golden mat G drew amber: 85 degrees may turn by 4, not by 17
+    ((60, 3, 17), (45, 9, 26), (68, 74)),        # sunlit stone has little colour of its own: it takes G's warm light
+    ((66, 0, 42), (52, 3, 43), (85, 88)),        # sunlit leaves G turned by 4 degrees: as G drew them
+])
+def test_sunlit_object_with_a_colour_of_its_own_keeps_its_hue(monkeypatch, object0, object1, expected):
+    """2026-12-26, flower arrangement: "sunlit warm things take G's light" also took the mat; lifted back to the photo's
+    brightness, G's dark amber came out pink."""
+    monkeypatch.setattr(look_finish, 'register', lambda *a: (np.eye(3), 200))
+    photo, look = warm_scene(object0, object1)
+    result, report = look_finish.finish(photo, look, look)
+    assert report['lifted']
+    assert expected[0] < hue(srgb_to_lab(result)[220:280, 220:420]) < expected[1]
+
+
+def test_gold_next_to_blue_gets_no_green_edge(monkeypatch, tmp_path):
+    """b2_05, gold rim on blue glaze: judged together with the blue beside it, the gold was turned past its own hue and
+    got a green edge. Keeping a hue may only bring it nearer to the photo's."""
+    photo, _, kept, report = finish_case('b2_05', tmp_path)
+    monkeypatch.setattr(look_finish, 'TURN', 180.)
+    _, _, free, _ = finish_case('b2_05', tmp_path)
+    angle = lambda x: (lambda lab: np.arctan2(lab[..., 2], lab[..., 1]))(srgb_to_lab(x))
+    away = lambda x: np.abs(np.degrees(np.angle(np.exp(1j * (angle(x) - angle(photo))))))
+    changed = np.abs(kept - free).max(-1) > 8 / 255
+    assert report['lifted'] and changed.sum() > 300
+    assert (away(kept) > away(free) + 3)[changed].mean() < .01
