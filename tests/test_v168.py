@@ -1,4 +1,5 @@
-"""v1.6.8: colour tags are read (Display P3 -> sRGB); untagged and sRGB photos keep the v1.6.7 pixels on every route."""
+"""v1.6.8: colour tags are read (Display P3 -> sRGB); untagged and sRGB photos keep the v1.6.7 pixels on G direct and quick
+N, and on the look route all but the stray dark colours that look_finish.py takes back."""
 import json
 import subprocess
 import sys
@@ -10,7 +11,7 @@ import pytest
 from conftest import ROOT, run_tool
 from ps_common import load_rgb
 from test_v165 import run_pipeline
-from test_v167 import baseline_v167, save_untagged, standard_srgb  # noqa: F401  (baseline_v167 is a fixture)
+from test_v167 import assert_only_the_look_finish_changed, baseline_v167, save_untagged, standard_srgb  # noqa: F401  (baseline_v167 is a fixture)
 
 FIXTURES = ROOT / 'tests' / 'fixtures'
 P3 = [FIXTURES / 'real' / '03_canal.jpg', FIXTURES / 'real' / '01_building.png',
@@ -40,7 +41,12 @@ def compare_with_v167(tmp_path, baseline, route, source, old_source, draft):
                              *options], capture_output=True, text=True, check=True)
     assert result['verdict'].startswith(verdict), result['verdict']
     assert json.loads(before.stdout)['verdict'] == result['verdict']
-    assert np.array_equal(pixels(new), pixels(old))
+    if route == 'look':
+        with Image.open(new) as after, Image.open(old) as reference:
+            assert after.size == reference.size
+            assert_only_the_look_finish_changed(result, after, reference)
+    else:
+        assert np.array_equal(pixels(new), pixels(old))
 
 
 @pytest.mark.parametrize('route', ROUTES)

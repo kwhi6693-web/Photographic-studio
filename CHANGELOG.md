@@ -2,17 +2,23 @@
 
 ## v1.6.8
 
-交图说人话、安装更简单、Display P3 照片颜色读对。读片、G 提示词、裁切规则、三条出片路线和补抽规则不变。
+交图说人话、安装更简单、Display P3 照片颜色读对，太暗的 AI 稿不再直接交付。读片、G 提示词、裁切底线和补抽规则不变。
 
 - 交图：先说哪张不要存、存哪张（`成片（存这张）`），再用一句话说改了什么、一句话说有没有用 AI 画面；技术标签、看点和风格只写在回执里，说“看回执”时照旧全部给出。中英文都有固定文字（`references/delivery.md`）。
-- 颜色：带 Display P3 标签的照片先换算成 sRGB 再处理（`ps_common.py` 的 `as_srgb()`，`load_rgb()`、`keep_preview.py`、`to_jpeg.py` 共用）。这类照片的成片会和 v1.6.7 略有不同，这是修正，不是画质提升。没有颜色标签或标签是 sRGB 的照片，成片与 v1.6.7 逐像素一致。
+- 颜色：带 Display P3 标签的照片先换算成 sRGB 再处理（`ps_common.py` 的 `as_srgb()`，`load_rgb()`、`keep_preview.py`、`to_jpeg.py` 共用）。这类照片的成片会和 v1.6.7 略有不同，这是修正，不是画质提升。没有颜色标签或标签是 sRGB 的照片，“G 直出”和“快速 N”的成片与 v1.6.7 逐像素一致。
+- 太暗的 AI 稿：G 稿比原片暗太多时（回执 `too_dark`），不交付 G 直出，用同一张 G 稿改走“原片像素 + G 光色”，不补抽。
+- “原片像素 + G 光色”的收尾重写（`optional/look_finish.py`）：防过暗时不再发灰，暗部不冒出原片和 G 稿都没有的颜色，本来就艳的东西不更艳，天空和树叶之间不留浅边，蓝天压暗时不发灰。这条路线的成片会和 v1.6.7 不同。
+- 执行说明：核对框位时再看一遍框外的字，边缘切残的半截字可以裁；路标、来源句、存图说明照抄原文；整张变暗或变亮要直说。
 - 安装：新增工作流 `release-zip.yml`，发布 Release 时自动附上 `photographic-studio.zip`；三份 README 改为直接下载这个 zip，并改掉过期说明。
 - v1.6.7 之后合并、随本版一起发布：`pipeline.py` 遇到不认识的参数会记进回执 `summary.unknown_options` 并在 stderr 提示，照常出片；文档里写的参数由测试核对。
 
-Plainer delivery wording, simpler installation, and correct colour reading for Display P3 photos. Reading, the G prompt, crop rules, the three routes and the redraw rules are unchanged.
+Plainer delivery wording, simpler installation, correct colour reading for Display P3 photos, and AI drafts that are far too dark are no longer delivered as they are. Reading, the G prompt, the crop limits and the redraw rules are unchanged.
 
 - Delivery: the reply first says which picture not to save and which one to save (`Finished photo (save this one)`), then one sentence on what changed and one on whether AI redrew it. Technical labels, point and style appear only in the receipt, which is still given in full on request. Chinese and English use fixed text (`references/delivery.md`).
-- Colour: photos tagged Display P3 are converted to sRGB before processing (`as_srgb()` in `ps_common.py`, shared by `load_rgb()`, `keep_preview.py` and `to_jpeg.py`). Their finals differ slightly from v1.6.7; this is a correction, not a quality gain. Photos with no colour tag or an sRGB tag are pixel-identical to v1.6.7.
+- Colour: photos tagged Display P3 are converted to sRGB before processing (`as_srgb()` in `ps_common.py`, shared by `load_rgb()`, `keep_preview.py` and `to_jpeg.py`). Their finals differ slightly from v1.6.7; this is a correction, not a quality gain. With no colour tag or an sRGB tag, "G direct" and "quick N" finals are pixel-identical to v1.6.7.
+- Drafts that are far too dark (`too_dark` in the receipt) are not delivered as G direct: the same draft is used for "original pixels + G light & colour" instead, without a second draft.
+- "Original pixels + G light & colour" has a new finishing step (`optional/look_finish.py`): lifting a photo that is too dark no longer greys it, dark areas no longer show colours that neither the original nor the draft has, vivid objects do not get more vivid, leaves against the sky keep no pale rim, and a clear blue sky does not turn grey when it gets darker. Finals of this route differ from v1.6.7.
+- Instructions: a second look for lettering outside the boxes, cut-off letters at an edge may be cropped, the signpost, source sentence and saving note are copied word for word, and a photo that became darker or brighter overall is described as such.
 - Installation: a new workflow, `release-zip.yml`, attaches `photographic-studio.zip` to each published Release; the three READMEs link straight to that zip, and their outdated passages are corrected.
 - Merged after v1.6.7 and released with this version: `pipeline.py` records options it does not know in the receipt (`summary.unknown_options`) and on stderr, and still delivers; tests check the options written in the docs.
 

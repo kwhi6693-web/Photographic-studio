@@ -107,10 +107,10 @@ steps: measure 1.3 s · brief · G · finish 26.0 s · settle 33.4 s · n_trim 0
 |---|---|
 | **Skill** | the `photographic-studio/` folder: instructions plus tools that an AI agent follows |
 | **Agent / host** | the AI app you chat with. Best is an **LLM agent with image generation** — it can look at a photo and edit it with its own image model — that can also run Python; with less, see *Capability tiers* |
-| **G** | the image model of your agent (or of an API). It makes a draft from the brief; usually that draft is delivered after alignment, with protected details pasted back from your original. For very dark photos only its light and colour are used |
+| **G** | the image model of your agent (or of an API). It makes a draft from the brief; usually that draft is delivered after alignment, with protected details pasted back from your original. For very dark photos, or when the draft itself comes out far too dark, only its light and colour are used |
 | **N** | this project's own tools: fixed rules, no AI; they align the draft, paste back protected details, crop and protect highlights — and make the photo on their own when no G draft is usable |
 | **Director's brief** | what the agent writes after reading the photo: point of interest and style, subject, 2–4 light-and-colour moves (the first is always the key light), protected areas, crop |
-| **Label** | how a photo was made: `G direct + detail restore` (default) · `original pixels + G light & colour` (very dark photos, large protected areas, or when G direct fails) · `N direct` (no usable G draft) · `+ reframe` when cropped. Shown only in the receipt |
+| **Label** | how a photo was made: `G direct + detail restore` (default) · `original pixels + G light & colour` (very dark photos, large protected areas, a draft that is far too dark, or when G direct fails) · `N direct` (no usable G draft) · `+ reframe` when cropped. Shown only in the receipt |
 | **Receipt** | the record of one photo: protected areas, check results, which G draft was used. Not shown by default; say `show receipt` to get it |
 | **Capability tiers** | what the skill does when your agent can't edit images or run Python (T1–T4, below) |
 | **Engine** | the same pipeline as a Python program, using model APIs with your own key (developers) |
@@ -146,6 +146,7 @@ Composition   : trim the clutter on the left edge so the street leads to the sea
 - **Very dark photo, or protected areas over 40% of the frame** (checked on both drafts): it first tries the original-pixels route — **every pixel comes from your original**, only G's light and colour are taken. If that works, the photo is done; if not, it carries on as below.
 - **Normal case**: it aligns the draft and, separately, checks that the raw draft still shows the same scene as your original. Then it pastes the protected details back from your original's pixels, trims edges G didn't paint, crops, and protects the highlights.
 - **First draft is a collage, is re-framed, can't be aligned, has day and night light swapped, or has large new areas of pure white or black** (`REDRAW_G` in the receipt): the agent draws a second draft.
+- **The draft is far darker than your original**: it switches to the original-pixels route with the same draft; no second draft is drawn.
 - **G direct fails outright** (on the second draft, or any other hard failure): it tries the original-pixels route, and if that can't be done either, a tools-only quick N edit. If the second draft still has day and night swapped, or large new white or black areas, it goes straight to the quick N edit.
 
 Report-only checks (redrawn texture, invented detail in dark areas, halos or a glowing sky) are only noted in the receipt; the photo is still delivered.

@@ -47,6 +47,14 @@ ENGLISH = [
 ]
 
 
+ADDED = [
+    '、边缘切残且与主体无关的半截字或字母（裁掉不伤构图时才裁；裁不掉的留到第 2 步补框）',
+    '\n\n再看一遍框外（准备裁掉的边缘不用管）：还有没有能辨认出字形或笔画的地方，例如柱子上的对联、被树叶挡住一半的招牌、远处的碑刻和贴纸。'
+    '字小或只露出一半、但还能看出是字的，也算；已经糊成色块、看不出笔画的不算。有就一次补齐，再看一次预览。补漏只做这一轮。',
+    'G 稿比原片暗太多时（回执 `too_dark`），命令直接用手上这张 G 稿改走这条路线，不补抽。',
+]
+
+
 def text(name, package=PKG):
     return (package / name).read_text(encoding='utf-8')
 
@@ -68,6 +76,13 @@ def test_two_drafts_of_one_photo_have_a_signpost_and_sources_follow_what_was_pro
     page = text('references/delivery.md')
     for line in (SOURCES[0], 'This photo was redrawn by AI; the signs and people are from your original.'):
         assert f'`{line}`（按实际保护的东西写）' in page
+
+
+def test_fixed_lines_are_copied_and_overall_brightness_is_said():
+    for name in ('SKILL.md', 'references/delivery.md'):
+        page = text(name)
+        assert '下面的路标、来源句、存图说明三项照抄模板原文，不缩短、不改写；只替换模板里明确标明按实际情况填写的部分' in page
+        assert '直接说“整张压暗了”或“整张提亮了”，不能只说其中一处' in page
 
 
 def test_sources_never_claim_that_only_light_and_colour_changed():
@@ -104,7 +119,11 @@ def test_reading_prompt_crop_and_redraw_rules_match_v167(baseline_v167):  # noqa
     old_package = baseline_v167.parents[1]
     new, old = text('SKILL.md'), text('SKILL.md', old_package)
     part = lambda page: page[page.index('## 3. “修”'):page.index('**第 5 步 交付**')]
-    assert part(new).replace('回执标签为 `', '标签写 `') == part(old)
+    read = part(new).replace('回执标签为 `', '标签写 `')
+    for added in ADDED:                                   # the only additions, agreed in the 2026-12-26 design
+        assert read.count(added) == 1, added
+        read = read.replace(added, '')
+    assert read == part(old)
     prompt = lambda page: re.search(r'  ```\n(  Edit the provided photo.*?)  ```\n', page, re.S).group(1)
     assert prompt(new) == prompt(old)
 

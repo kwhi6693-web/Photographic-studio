@@ -9,6 +9,7 @@
 3. **G 出片**：一次只给 G 一张原片，提示词由提升动作和自然光要求组成；对照原片查 keep 框外有无明确的结构画崩。
 4. **一条命令收尾**：`pipeline.py --g-direct --g-draw=1`（第 2 张写 `--g-draw=2 --g-prev=第1张G`，可加 `--redraw-reason`；`--g-draw` 每次都写，回执 `summary.g_draw` 只记命令里写明的值）。分流：
    - 原片极暗或 keep 超过画面 40%（两稿都判断）：先尝试“原片像素 + G 光色”（`look_route.py`），裁切和高光保护后的候选通过检查才交付；
+   - G 稿比原片暗太多（`too_dark`，v1.6.8）：不补抽，直接用这张 G 稿改走“原片像素 + G 光色”；
    - 一般情况：对齐，另对原始 G 稿做场景对应检查，两个只读哨兵（纹理重画、暗部脑补），把 keep 贴回原片像素、裁掉 G 没画到的窄边、构图裁切、高光保护，几秒钟完成；色彩倍数和物理检查只记录；
    - 第 1 张有明确结构画崩，或命令判定场景不符、对不齐、日夜光色颠倒或新增大片死白死黑时，补抽第 2 张；
    - 第 2 张仍有 `time_shift` 或 `clipping` 时直走快速 N。其他 G 直出硬故障：先试“原片像素 + G 光色”，做不成再快速 N 直出；仍失败时如实报告（`STOP`）。
@@ -23,7 +24,7 @@ v1.4 的旧默认路线（光色迁移 + 多轮调色）已移出安装包，归
 - `references/`：读片（`story_style.md`、`craft_reading.md`）、七类题材（`genres/`）、构图（`reframe_rules.md`）、自然光物理（`physics.md`）、宿主分级（`capability_tiers.md`）、交付（`delivery.md`）。
 - `optional/`：工具（需要 numpy、Pillow；没有 OpenCV 时由 `cvlite.py` 代替，结果相同）。
   - `pipeline.py --g-direct`：主线，内部调用 `g_first.py`（对齐、场景检查 `check_g_output.py`、哨兵 `sentinel.py`、贴回 `keep_regions.py`、构图 `reframe.py`、高光保护 `n_trim.py`、物理记录 `physics_check.py`；对齐用到 `look_transfer.py` 的配准函数）。
-  - `look_route.py`（v1.6.3）：“原片像素 + G 光色”，由 `pipeline.py --g-direct` 在极暗原片、大面积 keep 或 G 直出失败时自动调用（内部用 `look_transfer.py`）。
+  - `look_route.py`（v1.6.3）：“原片像素 + G 光色”，由 `pipeline.py --g-direct` 在极暗原片、大面积 keep、G 稿过暗或 G 直出失败时自动调用（内部用 `look_transfer.py`；`look_finish.py` 收尾：防过暗、不发灰、暗部不串色）。
   - `pipeline.py --quick-n`（`quick_n.py`）：快速 N 直出，内部调用 `grade.py`、`reframe.py`、`n_trim.py`。
   - `batch_check.py`（v1.6.5）：批量时核对张数与交付，只报不改。
   - `keep_preview.py`：框位预览；`to_jpeg.py`：交付用 JPEG；`selfcheck.py`：自检；`ps_common.py`、`cvlite.py`：公用函数。
@@ -59,11 +60,15 @@ v1.4 的旧默认路线（光色迁移 + 多轮调色）已移出安装包，归
 
 工具输出与 v0.3.8 相同（回归 49 项逐像素一致）。`finish.py` 有两处小改：参数文件为空时按“不加调色”处理（之前会报错）；成片与原片几乎没有差别（平均像素差 < 1.5）时记为力度问题 `no_visible_change`，防止“改了等于没改”被当作合格（用户采纳的成片最小也有 4.9）。规则重写：`SKILL.md` 和 `principles.md` 按现在的实际行为重写，去掉历代补丁之间的矛盾（例如“N 不得替代 G”“交付 G 并标为 G”等旧条目）；退役 5 个过时的参考文件（`original_workflow.md`、`aesthetic_standard.md`、`scene_playbooks.md`、`generative_guardrails.md`、`quality_review.md`，有用的内容并入总则）；删掉“改用文件方式上传”的提示，写明只支持相册上传；口味参照新增 3 组用户采纳的成片。
 
-## v1.6.8 相对 v1.6.7（交图说人话、P3 颜色读对）
+## v1.6.8 相对 v1.6.7（交图说人话、P3 颜色读对、太暗的 AI 稿不再直接交付）
 
 - 交图：先说哪张不要存、存哪张，再用一句话说改了什么、一句话说有没有用 AI 画面。技术标签、看点和风格只写在回执里，说“看回执”时照旧全部给出。中英文都有固定文字（`references/delivery.md`）。
-- 颜色：`ps_common.py` 新增 `as_srgb()`，`load_rgb()`、`keep_preview.py`、`to_jpeg.py` 都用它。带 Display P3 标签的照片先换算成 sRGB 再处理，成片会和 v1.6.7 略有不同；这是修正，不是画质提升。没有标签或标签是 sRGB 的照片，成片与 v1.6.7 逐像素一致。标签打不开或缺少换算组件时，按 v1.6.7 的方式读。
-- 不变：读片、G 提示词、裁切规则、三条出片路线、补抽规则。
+- 颜色：`ps_common.py` 新增 `as_srgb()`，`load_rgb()`、`keep_preview.py`、`to_jpeg.py` 都用它。带 Display P3 标签的照片先换算成 sRGB 再处理，成片会和 v1.6.7 略有不同；这是修正，不是画质提升。没有标签或标签是 sRGB 的照片，G 直出和快速 N 的成片与 v1.6.7 逐像素一致。标签打不开或缺少换算组件时，按 v1.6.7 的方式读。
+- G 稿过暗：保护框以外，G 稿的亮度中位数不到原片一半、至少低 6（L\*），并且近全黑（低于 10）或不到原片 45% 时，不交付 G 直出，改用同一张 G 稿走“原片像素 + G 光色”，不补抽。回执记 `too_dark`。18 组真实 G 稿里只有 2 组触发。
+- “原片像素 + G 光色”的收尾重写（`look_finish.py`，替换 `dark_floor()`）：旧做法防过暗时只提亮、不提颜色，照片发灰。现在提亮不发灰；暗部不冒出原片和 G 稿都没有的颜色；本来就艳的东西不更艳；蓝天按一个平缓渐变处理，压暗时颜色跟着变深、不发灰；保护框里的暗字不比原片暗。没触发防过暗的照片只改暗部的串色，其余像素不变。
+- 执行说明：边缘切残的半截字可以裁；核对框位时再看一遍框外的字；路标、来源句、存图说明照抄原文；整张变暗或变亮要直说。
+- 已知限制：G 换了内容（例如枯藤变绿叶）、但画面不太暗时，代码仍然查不出来。
+- 不变：读片、G 提示词、裁切底线、补抽规则。
 - 一并带上 v1.6.7 之后合并的一项：`pipeline.py` 遇到不认识的参数会记进回执 `summary.unknown_options` 并在 stderr 提示，照常出片。
 
 ## v1.6.3 相对 v1.6.2（暗图走“原片像素 + G 光色”）

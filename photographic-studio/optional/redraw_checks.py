@@ -1,4 +1,4 @@
-"""Photographic Studio v1.6.7 - objective G draft checks on registered pixels."""
+"""Photographic Studio v1.6.8 - objective G draft checks on registered pixels."""
 import numpy as np
 
 from look_transfer import cv2
@@ -8,9 +8,27 @@ SKY_MIN_SHARE = 0.10
 BLUE_MIN_SHARE = 0.05
 SKY_CHANGE_SHARE = 0.70
 CLIP_SHARE = 0.05
+DARK_RATIO, DARK_DROP, DARK_BLACK, DARK_CRUSHED = 0.50, 6.0, 10.0, 0.45
 
 HINT = ('补抽第 2 张 G，沿用同一提示词；再用 --g-direct --g-draw=2 '
         '--g-prev=第1张G的文件 --redraw-reason=code:<原因> 重跑。')
+
+
+def too_dark(source_lab, draft_lab, boxes=()):
+    """v1.6.8: is G so much darker than the photo that its pixels must not be delivered? Median L* outside the keep
+    boxes: under half of the photo's AND at least 6 lower AND (mostly near black, or under 45 % of the photo's).
+    2026-12-26: three drafts of the garden photo came at 22, 35 and 40 % and none was fit to deliver; with a 30 % limit
+    the third slipped through at L* 10.7. Of 17 other real drafts only b2_05 fires (35 %), the rest are at 58 % or more."""
+    open_area = np.ones(source_lab.shape[:2], bool)
+    for x0, y0, x1, y1 in boxes:
+        open_area[y0:y1, x0:x1] = False
+    if not open_area.any():
+        return {'too_dark': False, 'median_original': None, 'median_g': None, 'ratio': None}
+    before, after = (float(np.median(lab[..., 0][open_area])) for lab in (source_lab, draft_lab))
+    ratio = after / max(before, 0.1)
+    fires = ratio < DARK_RATIO and before - after >= DARK_DROP and (after < DARK_BLACK or ratio < DARK_CRUSHED)
+    return {'too_dark': bool(fires), 'median_original': round(before, 1), 'median_g': round(after, 1),
+            'ratio': round(ratio, 2)}
 
 
 def time_shift(source_lab, draft_lab, coverage=None, genre=None):

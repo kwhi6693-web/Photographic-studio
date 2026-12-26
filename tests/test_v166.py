@@ -6,19 +6,20 @@ import sys
 from PIL import Image
 import pytest
 
+import look_finish
 import look_route
 import pipeline
 from ps_common import load_rgb, save_png
 from test_v165 import real_g, run_pipeline
 
 
-def render_v165_uncropped_look(tool, source, draft, folder):
-    """Run the v1.6.5 look steps for one draft without reframing (tag v1.6.5)."""
+def render_uncropped_look(tool, source, draft, folder):
+    """The look steps for one draft without reframing: day transfer, finish, highlight trim."""
     looked = folder / 'legacy-look.png'
     report = tool('look_transfer.py', source, draft, looked, folder / 'legacy-look.json')
     assert str(report.get('verdict', '')).startswith('DONE') and looked.exists(), report
 
-    floored, _ = look_route.dark_floor(load_rgb(source), load_rgb(looked))
+    floored, _ = look_finish.finish(load_rgb(source), load_rgb(draft), load_rgb(looked))
     current = folder / 'legacy-floored.png'
     save_png(floored, current)
     trimmed = folder / 'legacy-trimmed.png'
@@ -65,7 +66,7 @@ def test_transfer_switch_and_receipt(tmp_path, monkeypatch, case, genre, why):
     if why is None:
         assert result['verdict'] == 'DELIVER_LOOK (G hard failure: museum without keep)'
         assert not pipeline.reframe_args(json.loads(params.read_text()).get('reframe') or {})
-        expected = render_v165_uncropped_look(real_tool, source, draft, tmp_path)
+        expected = render_uncropped_look(real_tool, source, draft, tmp_path)
         with Image.open(out) as actual_image, Image.open(expected) as expected_image:
             assert actual_image.size == expected_image.size
             assert actual_image.convert('RGB').tobytes() == expected_image.convert('RGB').tobytes()

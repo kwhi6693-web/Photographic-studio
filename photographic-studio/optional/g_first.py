@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Photographic Studio v1.6.7 - registered G-direct route."""
+"""Photographic Studio v1.6.8 - registered G-direct route."""
 import argparse
 import json
 import shutil
@@ -350,6 +350,7 @@ def run(source, generated, params, output, genre=None, *, confidence_fallback_ar
         lab_source, lab_g = srgb_to_lab(original), srgb_to_lab(load_rgb(current))
         boxes = pixel_boxes(regions, original.shape)
         if not objective_only:
+            steps['too_dark'] = redraw_checks.too_dark(lab_source, lab_g, boxes)
             sky = sky_mask(lab_source[..., 0])
             precheck['drift'] = measure_drift(lab_source, lab_g, ~sky, darkening_thresholds)
             # v1.6.0: read-only sentinels (texture redraw, invented shadow detail): report and ask for a look, never stop
@@ -441,6 +442,12 @@ def run(source, generated, params, output, genre=None, *, confidence_fallback_ar
             return confirm_objective_failure(reason)
         if objective_only:
             return finish()
+        if steps['too_dark']['too_dark']:
+            # v1.6.8: last, so the redraw rules stay as they were. No redraw: the pipeline delivers the original's
+            # pixels with this draft's light and colour instead
+            steps['verdict'] = 'TOO_DARK'
+            return {'tool': 'g_first.py', 'steps': {'g_first': steps}, 'verdict': 'TOO_DARK',
+                    'next': steps['next'], 'output': None}
         save_png(protected, candidate)
         final = steps['physics_final'] = physics(source_grid, candidate, ghost_residual_limit)
         final['verdict'] = 'REPORT_ONLY_G_DIRECT'

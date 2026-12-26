@@ -421,6 +421,14 @@ def save_untagged(image, path):
     return path
 
 
+def assert_only_the_look_finish_changed(result, new, old):
+    """v1.6.8 finishes the look route differently (look_finish.py): a photo that does not need the dark floor keeps its
+    pixels but for stray dark colours; one that needs it is lifted without greying (tests/test_v168_look_finish.py)."""
+    if not result['steps']['look']['dark_floor']['lifted']:
+        change = np.abs(np.asarray(new.convert('RGB'), np.int16) - np.asarray(old.convert('RGB'), np.int16))
+        assert change.mean() < 1
+
+
 @pytest.fixture(scope='session', params=REAL + IMPROVE)
 def fixture_run(request, tmp_path_factory):
     case = request.param
@@ -468,6 +476,10 @@ def test_real_g_v166_pixels(fixture_run, baseline, baseline_v167):
     assert old_summary['label'] == new['summary']['label']
     if before.exists():
         with Image.open(before) as original, Image.open(after) as updated:
-            assert original.size == updated.size and original.tobytes() == updated.tobytes()
+            assert original.size == updated.size
+            if new['summary']['label'].startswith('原片像素'):
+                assert_only_the_look_finish_changed(new, updated, original)
+            else:
+                assert original.tobytes() == updated.tobytes()
     else:
         assert not after.exists()

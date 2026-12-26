@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Photographic Studio v1.6.7 - pipeline: everything after the G call, in one command.
+"""Photographic Studio v1.6.8 - pipeline: everything after the G call, in one command.
 Usage: python3 pipeline.py SOURCE G_OUTPUT PARAMS_JSON OUT_PNG [RECEIPT_JSON] --g-direct [--g-draw=2 --g-prev=G1 --redraw-reason=code:REASON] [--genre=museum|night]
        python3 pipeline.py SOURCE SOURCE PARAMS_JSON OUT_PNG [RECEIPT_JSON] --quick-n
   SOURCE      the original photo;  G_OUTPUT  the host's generative edit (SOURCE / --no-g when there is no G)
@@ -18,6 +18,8 @@ v1.6.3 look route (look_route.py: the original's pixels re-toned with G's light 
     frame tries the look route first; the finished candidate is checked after crop and highlight protection;
   * on other hard G-direct failures it is tried before quick N; with --g-prev=G1 on
     draw 2 it uses whichever eligible draft has the lower texture sentinel.
+  * v1.6.8: when the G-direct photo would be far too dark (steps.g_first.too_dark), this route uses the same draft - no
+    redraw - and quick N follows only if it fails.
   Verdict DELIVER_LOOK; label "原片像素 + G 光色". A rejected look candidate is never delivered.
 v1.6.2: the v1.4 default route (no flag: finish.py -> settle.py -> harmonize.py ...) and its options (--g-drift,
 --lt-opts, --texture, --settled) were removed from the package; the scripts are archived in the repository's
@@ -238,6 +240,13 @@ def main():
         rec['next'].extend(trial['next'])
         if trial['verdict'].startswith('REDRAW_G'):
             return request_redraw(trial['verdict'])
+        if trial['verdict'] == 'TOO_DARK':
+            Path(out).unlink(missing_ok=True)
+            done = deliver_look([g], 'G draft too dark')
+            if done is not None:
+                return done
+            failure = rec['steps']['look'].get('objective_failure')
+            return deliver_quick_n('G draft too dark' + (f'; look candidate: {failure}' if failure else ''))
         if trial['verdict'].startswith('FALLBACK'):
             # v1.5.0: a hard G failure delivers quick N in the same command (a few seconds)
             Path(out).unlink(missing_ok=True)
