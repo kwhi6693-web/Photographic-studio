@@ -17,7 +17,7 @@ import look_route
 import pipeline
 import sentinel
 from conftest import ROOT
-from ps_common import load_rgb, srgb_to_lab
+from ps_common import blur, load_rgb, sky_surfaces, srgb_to_lab
 from redraw_checks import clipping, time_shift
 from test_v165 import real_g, run_pipeline
 
@@ -131,12 +131,17 @@ def test_highlight_protection_runs_before_white_gate(tmp_path, monkeypatch):
             return {'verdict': 'PASS: highlight shoulder applied'}
         return tool(name, *args)
 
+    def looked(source, drafts, params, output, *args, **options):       # v1.6.8: the pipeline delivers a look
+        shutil.copyfile(source, output)
+        return {'verdict': 'DELIVER_LOOK'}
+
     monkeypatch.setattr(g_first, 'tool', protect)
+    monkeypatch.setattr(look_route, 'run', looked)
     monkeypatch.setattr(sys, 'argv', ['pipeline.py', *map(str, (source, draft, params, out, receipt)),
                                       '--g-direct', '--g-draw=2', '--redraw-reason=model:塔尖'])
     assert pipeline.main() == 0
     run = json.loads(receipt.read_text())
-    assert run['verdict'] == 'DELIVER_G_DIRECT'
+    assert run['verdict'] == 'DELIVER_LOOK (default)'
     assert run['summary']['redraw_reason'] == 'model:塔尖'
     assert run['steps']['g_first']['redraw_checks']['clipping']['white_block_fraction'] == 0
 
@@ -421,11 +426,16 @@ def save_untagged(image, path):
     return path
 
 
-def assert_only_the_look_finish_changed(result, new, old):
+def assert_only_the_look_finish_changed(result, new, old, source=None):
     """v1.6.8 finishes the look route differently (look_finish.py): a photo that does not need the dark floor keeps its
-    pixels but for stray dark colours; one that needs it is lifted without greying (tests/test_v168_look_finish.py)."""
+    pixels but for stray dark colours; one that needs it is lifted without greying (tests/test_v168_look_finish.py).
+    source: leave out the area the sky step works on, which v1.6.8 changes on purpose (tests/test_v168_sky.py)."""
     if not result['steps']['look']['dark_floor']['lifted']:
-        change = np.abs(np.asarray(new.convert('RGB'), np.int16) - np.asarray(old.convert('RGB'), np.int16))
+        change = np.abs(np.asarray(new.convert('RGB'), np.int16) - np.asarray(old.convert('RGB'), np.int16)).mean(-1)
+        if source is not None:
+            sky = sky_surfaces(srgb_to_lab(load_rgb(source))).astype(np.float32)
+            assert sky.shape == change.shape
+            change = change[blur(sky, 12) < .01]
         assert change.mean() < 1
 
 
@@ -473,12 +483,15 @@ def test_real_g_v166_pixels(fixture_run, baseline, baseline_v167):
                          text=True, capture_output=True, check=True)
     old_summary = json.loads(old.stdout)['summary']
     assert old_summary['status'] == new['summary']['status']
+    if old_summary['label'].startswith('G 直出'):       # v1.6.8: these photos now keep the original's pixels
+        assert new['summary']['label'] == old_summary['label'].replace('G 直出 + 细节贴回', '原片像素 + G 光色')
+        return
     assert old_summary['label'] == new['summary']['label']
     if before.exists():
         with Image.open(before) as original, Image.open(after) as updated:
             assert original.size == updated.size
             if new['summary']['label'].startswith('原片像素'):
-                assert_only_the_look_finish_changed(new, updated, original)
+                assert_only_the_look_finish_changed(new, updated, original, inputs[0])
             else:
                 assert original.tobytes() == updated.tobytes()
     else:

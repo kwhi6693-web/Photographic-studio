@@ -37,7 +37,7 @@ def test_g_direct_summary_is_complete_and_true(tmp_path):
     assert set(s) == SUMMARY
     assert s['unknown_options'] == []
     assert s['skill_version'] == 'v1.6.8' and s['mode'] == 'g-direct' and s['g_draw'] == 1
-    assert s['status'] == 'DELIVER' and s['label'].startswith('G 直出 + 细节贴回')
+    assert s['status'] == 'DELIVER' and s['label'].startswith('原片像素 + G 光色')
     assert s['source_file'] == source.name and s['source_size'] == size(source)
     assert s['output_exists'] and s['output_size'] == size(out)
     assert s['missing'] == []

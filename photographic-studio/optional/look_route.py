@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """Photographic Studio v1.6.8 - look route: every output pixel is the ORIGINAL's, re-toned with G's light and colour
 (look_transfer.py), then the brief's crop and highlight trim. Nothing G drew reaches the photo.
-Used by pipeline.py --g-direct, never by hand:
+Used by pipeline.py --g-direct, never by hand. v1.6.8: the main route - every photo whose draft passes the checks of
+g_first.py (user 2026-12-26: the photo must look as little AI-made as possible; what G redraws, leaves above all, does).
+Before that check, and before quick N, it is also used
   * straight after either G draw when the original is very dark (median L* < 15 and more than 60 % of the frame below
-    L* 20 - the same test as quick_n.py's underexposed branch) or the keep boxes cover more than 40 % of the frame
-    (an exhibit that fills the picture: G direct would paste most of it back anyway);
-  * when G direct fails for good (draw 2, or any other hard failure), before quick N;
-  * v1.6.8: when the G direct photo would have been far too dark (g_first.too_dark).
+    L* 20 - the same test as quick_n.py's underexposed branch) or the keep boxes cover more than 40 % of the frame;
+  * when a draft fails for good (draw 2, or any other hard failure).
 Keep boxes: every pixel here is the original's, so a box needs no protection of its own and changes nothing, except around
 lettering (is_sign), which look_finish.py keeps from getting darker. After a lift every box is measured (keep_edges): a
 sign box that would show as a patch is let go, and a photo with a visible patch is not delivered.

@@ -1,4 +1,4 @@
-"""g-direct (and the standalone light route) keep G pixels; hard failures ask for a redraw or deliver quick N."""
+"""g_first.py on its own (v1.6.8: the pipeline only checks the draft with it) and the standalone light route keep G pixels; hard failures ask for a redraw or deliver quick N."""
 import json
 
 import numpy as np
@@ -276,12 +276,12 @@ def test_loosening_in_params_is_ignored_and_recorded(tmp_path):
     assert ghost['ghost_residual_limit'] == 0.02
 
 
-def test_command_line_limit_beats_params_through_pipeline(tmp_path):
+def test_command_line_limit_beats_params(tmp_path):
     source, draft, _ = real_g('b1_04')   # v1.6.3: b1_01 is very dark and goes to the look route; b1_04 stays on G direct
     params = tmp_path / 'params.json'
     params.write_text(json.dumps({'g_first': {'ghost_residual_limit': 0}}))
     output, receipt = tmp_path / 'final.png', tmp_path / 'receipt.json'
-    result = run_cli('pipeline.py', source, draft, params, output, receipt, '--g-direct',
+    result = run_cli('g_first.py', source, draft, params, output, receipt, '--g-direct',
                      '--ghost-residual-limit=0.05')
     setting = result['steps']['g_first']['ghost_residual_limit']
     assert setting == {'value': 0.05, 'source': 'command_line'}
@@ -305,11 +305,9 @@ def test_out_of_range_command_line_limit_exits_nonzero(tmp_path, tool_name):
 def test_direct_delivers_without_texture(tmp_path):
     source, generated, params = real_g('b1_05')   # v1.6.3: b1_02 is very dark and goes to the look route
     output, receipt = tmp_path / 'direct.png', tmp_path / 'direct.json'
-    result = run_cli('pipeline.py', source, generated, params, output, receipt, '--g-direct')
+    result = run_cli('g_first.py', source, generated, params, output, receipt, '--g-direct')
     steps = result['steps']['g_first']
-    assert set(result['steps']) == {'look_trigger', 'g_first'}   # v1.6.3: the trigger is computed and recorded
-    assert not result['steps']['look_trigger']['straight_to_look']
-    assert result['backend'] == ('cvlite' if LITE else 'opencv')
+    assert steps['backend'] == ('cvlite' if LITE else 'opencv')
     assert steps['mode'] == 'g-direct' and steps['g_draw'] == 1
     assert steps['texture'] == 'OFF_G_DIRECT'
     assert steps['verdict'] == 'DELIVER_G_DIRECT'

@@ -6,25 +6,25 @@ Usage: python3 pipeline.py SOURCE G_OUTPUT PARAMS_JSON OUT_PNG [RECEIPT_JSON] --
   PARAMS_JSON the reading's parameters: "keep", "moves", optionally "key_light" and
               "reframe": {"rotate": deg, "persp": [8 numbers], "box": [l, t, r, b], "zoom": z, "center": [x, y],
                           "allow_aspect_change": true}   - the chosen crop (reframe_rules.md)
-  --g-direct  main route ("修"): G's own pixels with keep restore, read-only sentinels, reframe (keeps >= 75 % of the
-              frame and a long side >= 1000 px, else delivered uncropped) and highlight trim. Only hard failures
-              count. A first draft with scene mismatch, alignment failure, time shift or new clipping requests draw 2.
-              A second draft with time shift or new clipping goes directly to quick N. Other hard failures retain the
-              look fallback. Colour drift, sentinels and physics are report-only.
-              (--ghost-residual-limit=F only changes the reported ghost check)
+  --g-direct  main route ("修"; the flag keeps its old name). v1.6.8: the photo is always the original's own pixels with
+              the light and colour of the G draft (look_route.py), reframe (keeps >= 75 % of the frame and a long side
+              >= 1000 px, else delivered uncropped) and highlight trim. What G drew is never delivered.
+              The draft is checked first (g_first.py): scene mismatch, alignment failure, time shift or new clipping in
+              the first draft request draw 2; time shift or new clipping in the second goes directly to quick N. Colour
+              drift and a very dark draft (steps.g_first.too_dark) are report-only.
+              (--ghost-residual-limit=F is accepted and recorded; it only matters to g_first.py on its own)
   --quick-n   non-generative / strictly faithful, or no G: quick_n.py, a few seconds.
 v1.6.3 look route (look_route.py: the original's pixels re-toned with G's light and colour, then crop and trim):
   * either draw of a very dark original (median L* < 15, > 60 % below L* 20) or one whose keep boxes cover > 40 % of the
-    frame tries the look route first; the finished candidate is checked after crop and highlight protection;
-  * on other hard G-direct failures it is tried before quick N; with --g-prev=G1 on
+    frame skips the draft checks; the finished candidate is checked after crop and highlight protection;
+  * when a draft has another hard failure it is tried before quick N; with --g-prev=G1 on
     draw 2 it uses whichever eligible draft has the lower texture sentinel.
-  * v1.6.8: when the G-direct photo would be far too dark (steps.g_first.too_dark), this route uses the same draft - no
-    redraw - and quick N follows only if it fails. A look with a keep box that shows as a patch (steps.look.keep_edges) is
-    not delivered.
+  * v1.6.8: every other photo too, reason "default". Quick N follows only if it fails; a hard fault in the finished photo
+    asks for draw 2 first. A look with a keep box that shows as a patch (steps.look.keep_edges) is not delivered.
   Verdict DELIVER_LOOK; label "原片像素 + G 光色". A rejected look candidate is never delivered.
 v1.6.2: the v1.4 default route (no flag: finish.py -> settle.py -> harmonize.py ...) and its options (--g-drift,
 --lt-opts, --texture, --settled) were removed from the package; the scripts are archived in the repository's
-legacy/v1.4 folder. Results of --g-direct and --quick-n are unchanged (checked pixel by pixel on the regression set).
+legacy/v1.4 folder.
 v1.6.5 receipt summary: every receipt gets a "summary" block (added; no existing field is removed or renamed) with
   skill_version, mode, source_file, source_size, output_size, output_exists, g_draw (null unless --g-draw was given),
   status, label and reframed. Values that cannot be read are null and listed in summary.missing - never guessed.
@@ -40,7 +40,7 @@ HERE = Path(__file__).resolve().parent
 SKILL_VERSION = 'v1.6.8'
 KNOWN_SWITCHES = {'--g-direct', '--quick-n', '--no-g'}
 KNOWN_OPTIONS = {'genre', 'g-draw', 'g-prev', 'redraw-reason', 'ghost-residual-limit'}
-LABELS = (('DELIVER_LOOK', '原片像素 + G 光色'), ('DELIVER_QUICK_N', 'N 直出'), ('DELIVER', 'G 直出 + 细节贴回'))
+LABELS = (('DELIVER_LOOK', '原片像素 + G 光色'), ('DELIVER_QUICK_N', 'N 直出'))
 
 
 def commit():
@@ -86,8 +86,8 @@ def summary(rec, src, out, mode, g_draw):
     if status == 'DELIVER':
         label = next(name for prefix, name in LABELS if verdict.startswith(prefix))
         steps = rec.get('steps', {})
-        frames = [steps.get('reframe'), steps.get('g_first', {}).get('reframe'),
-                  steps.get('look', {}).get('reframe'), steps.get('quick_n', {}).get('reframe')]
+        # the route that made the photo, not a draft check that tried the same crop
+        frames = [steps.get('look' if verdict.startswith('DELIVER_LOOK') else 'quick_n', {}).get('reframe')]
         reframed = any(isinstance(f, dict) and f.get('verdict') == 'REFRAMED' for f in frames)
         if reframed:
             label += '＋重构'
@@ -258,20 +258,22 @@ def main():
                         return deliver_quick_n('look candidate: ' + failure)
         try:
             trial = run(src, g, params, out, genre, skip_reason=skip_reason,
-                        ghost_residual_limit_cli=cli_limit, direct=direct, draw=draw)
+                        ghost_residual_limit_cli=cli_limit, direct=direct, draw=draw, draft_only=True)
         except ValueError as exc:
             sys.exit(f'pipeline.py: {exc}')
         rec['steps'].update(trial['steps'])
         rec['next'].extend(trial['next'])
         if trial['verdict'].startswith('REDRAW_G'):
             return request_redraw(trial['verdict'])
-        if trial['verdict'] == 'TOO_DARK':
-            Path(out).unlink(missing_ok=True)
-            done = deliver_look([g], 'G draft too dark')
+        if trial['verdict'] == 'DRAFT_OK':
+            done = deliver_look([g], 'default')
             if done is not None:
                 return done
-            failure = rec['steps']['look'].get('objective_failure') or rec['steps']['look'].get('keep_failure')
-            return deliver_quick_n('G draft too dark' + (f'; look candidate: {failure}' if failure else ''))
+            look = rec['steps']['look']
+            if look.get('objective_failure') and draw == 1:
+                rec['next'].append(HINT)
+                return request_redraw('REDRAW_G: ' + look['objective_failure'])
+            return deliver_quick_n('look candidate: ' + str(look.get('verdict')).removeprefix('FAILED: '))
         if trial['verdict'].startswith('FALLBACK'):
             # v1.5.0: a hard G failure delivers quick N in the same command (a few seconds)
             Path(out).unlink(missing_ok=True)
@@ -304,12 +306,6 @@ def main():
                 if look_failure:
                     reason = 'look candidate: ' + look_failure
             return deliver_quick_n(reason)
-        if trial['verdict'] in ('DELIVER_G_FIRST', 'DELIVER_G_DIRECT'):
-            rec['output'] = str(out)
-            degraded = trial['steps']['g_first']['degraded']
-            rec['verdict'] = ('DELIVER | G_FIRST_DEGRADED: ' + ', '.join(degraded)
-                              if degraded else trial['verdict'])
-            return emit()
         rec['output'] = None
         rec['verdict'] = 'STOP: unexpected g_first verdict ' + str(trial['verdict'])
         return emit()

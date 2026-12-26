@@ -2,27 +2,29 @@
 
 ## v1.6.8
 
-交图说人话、安装更简单、Display P3 照片颜色读对，太暗的 AI 稿不再直接交付。读片、G 提示词、裁切底线和补抽规则不变。
+成片只用原片的像素，AI 只提供光和颜色；交图说人话、安装更简单、Display P3 照片颜色读对。读片、G 提示词、裁切底线和补抽规则不变。
 
-- 交图：先说哪张不要存、存哪张（`成片（存这张）`），再用一句话说改了什么、一句话说有没有用 AI 画面；技术标签、看点和风格只写在回执里，说“看回执”时照旧全部给出。中英文都有固定文字（`references/delivery.md`）。
-- 颜色：带 Display P3 标签的照片先换算成 sRGB 再处理（`ps_common.py` 的 `as_srgb()`，`load_rgb()`、`keep_preview.py`、`to_jpeg.py` 共用）。这类照片的成片会和 v1.6.7 略有不同，这是修正，不是画质提升。没有颜色标签或标签是 sRGB 的照片，“G 直出”和“快速 N”的成片与 v1.6.7 逐像素一致。
-- 太暗的 AI 稿：G 稿比原片暗太多时（回执 `too_dark`），不交付 G 直出，用同一张 G 稿改走“原片像素 + G 光色”，不补抽。
-- “原片像素 + G 光色”的收尾重写（`optional/look_finish.py`）：防过暗时不再发灰，暗部不冒出原片和 G 稿都没有的颜色，本来就艳的东西不更艳，金黄的竹席这类颜色明确的东西不会变成粉橘，天空和树叶之间不留浅边，蓝天压暗时不发灰。这条路线的成片会和 v1.6.7 不同。
-- 保护框不再留下亮方块：“原片像素 + G 光色”里只有匾额、招牌、文字的框会保亮，枝条、果实、人物的框跟着周围一起变。交付前逐个量框内外的变化差（回执 `keep_edges`），看得出方块就不交付，改用快速 N。
+- 默认做法：从“G 直出 + 细节贴回”（AI 重画的画面）改为“原片像素 + G 光色”。AI 稿照旧先检查、照旧作为中间稿给出，但它画的像素不再进成片；做不成时仍由快速 N 出片。代价：原片里的雾和糊会留下来，不如 AI 重画干净。所有原来走 G 直出的照片，成片都会和 v1.6.7 不同。
 - 天空：挡掉 AI 凭空画的云的那一步，不再在天空中间留下灰斑或硬边，蓝天里的白云不再发紫。
+- 交图：先说哪张不要存、存哪张（`成片（存这张）`），再用一句话说改了什么、一句话说有没有用 AI 画面；技术标签、看点和风格只写在回执里，说“看回执”时照旧全部给出。中英文都有固定文字（`references/delivery.md`）。
+- 颜色：带 Display P3 标签的照片先换算成 sRGB 再处理（`ps_common.py` 的 `as_srgb()`，`load_rgb()`、`keep_preview.py`、`to_jpeg.py` 共用）。这类照片的成片会和 v1.6.7 略有不同，这是修正，不是画质提升。没有颜色标签或标签是 sRGB 的照片，“快速 N”的成片与 v1.6.7 逐像素一致。
+- 太暗的 AI 稿：只在回执里记 `too_dark`，不补抽；成片的亮度不低于原片的 55%。
+- “原片像素 + G 光色”的收尾重写（`optional/look_finish.py`）：防过暗时不再发灰，暗部不冒出原片和 G 稿都没有的颜色，本来就艳的东西不更艳，金黄的竹席这类颜色明确的东西不会变成粉橘，天空和树叶之间不留浅边，蓝天压暗时不发灰。
+- 保护框不再留下亮方块：只有匾额、招牌、文字的框会保亮，枝条、果实、人物的框跟着周围一起变。交付前逐个量框内外的变化差（回执 `keep_edges`），看得出方块就不交付，改用快速 N。
 - 回执新增 `summary.commit`：代码的提交号，同一版本号也能分清新旧。
 - 执行说明：核对框位时再看一遍框外的字，边缘切残的半截字可以裁；路标、来源句、存图说明照抄原文；整张变暗或变亮要直说。
 - 安装：新增工作流 `release-zip.yml`，发布 Release 时自动附上 `photographic-studio.zip`；三份 README 改为直接下载这个 zip，并改掉过期说明。
 - v1.6.7 之后合并、随本版一起发布：`pipeline.py` 遇到不认识的参数会记进回执 `summary.unknown_options` 并在 stderr 提示，照常出片；文档里写的参数由测试核对。
 
-Plainer delivery wording, simpler installation, correct colour reading for Display P3 photos, and AI drafts that are far too dark are no longer delivered as they are. Reading, the G prompt, the crop limits and the redraw rules are unchanged.
+The finished photo is made of the original's own pixels, and the AI supplies only light and colour; plainer delivery wording, simpler installation, and correct colour reading for Display P3 photos. Reading, the G prompt, the crop limits and the redraw rules are unchanged.
 
-- Delivery: the reply first says which picture not to save and which one to save (`Finished photo (save this one)`), then one sentence on what changed and one on whether AI redrew it. Technical labels, point and style appear only in the receipt, which is still given in full on request. Chinese and English use fixed text (`references/delivery.md`).
-- Colour: photos tagged Display P3 are converted to sRGB before processing (`as_srgb()` in `ps_common.py`, shared by `load_rgb()`, `keep_preview.py` and `to_jpeg.py`). Their finals differ slightly from v1.6.7; this is a correction, not a quality gain. With no colour tag or an sRGB tag, "G direct" and "quick N" finals are pixel-identical to v1.6.7.
-- Drafts that are far too dark (`too_dark` in the receipt) are not delivered as G direct: the same draft is used for "original pixels + G light & colour" instead, without a second draft.
-- "Original pixels + G light & colour" has a new finishing step (`optional/look_finish.py`): lifting a photo that is too dark no longer greys it, dark areas no longer show colours that neither the original nor the draft has, vivid objects do not get more vivid, things with a clear colour of their own (a golden mat) keep their hue, leaves against the sky keep no pale rim, and a clear blue sky does not turn grey when it gets darker. Finals of this route differ from v1.6.7.
-- Keep boxes no longer leave bright squares: on "original pixels + G light & colour" only boxes around signs and lettering are held at their brightness; boxes around twigs, fruit or people change with their surroundings. Before delivery the change inside each box is compared with the change just outside it (`keep_edges` in the receipt); a photo with a visible square is not delivered, and quick N is used instead.
+- Default route: "original pixels + G light & colour" replaces "G direct + detail restore" (the picture the AI redrew). The AI draft is checked as before and still handed over for comparison, but what it drew no longer reaches the finished photo; quick N still steps in when this fails. The cost: haze and blur in the original stay, so the result is less clean than an AI redraw. Every photo that used to be G direct differs from v1.6.7.
 - Sky: the step that leaves out clouds only the AI drew no longer leaves a grey patch or a hard edge in the middle of the sky, and white clouds in a blue sky no longer turn purple.
+- Delivery: the reply first says which picture not to save and which one to save (`Finished photo (save this one)`), then one sentence on what changed and one on whether AI redrew it. Technical labels, point and style appear only in the receipt, which is still given in full on request. Chinese and English use fixed text (`references/delivery.md`).
+- Colour: photos tagged Display P3 are converted to sRGB before processing (`as_srgb()` in `ps_common.py`, shared by `load_rgb()`, `keep_preview.py` and `to_jpeg.py`). Their finals differ slightly from v1.6.7; this is a correction, not a quality gain. With no colour tag or an sRGB tag, "quick N" finals are pixel-identical to v1.6.7.
+- Drafts that are far too dark are only noted in the receipt (`too_dark`), without a second draft; the finished photo keeps at least 55 % of the original's brightness.
+- "Original pixels + G light & colour" has a new finishing step (`optional/look_finish.py`): lifting a photo that is too dark no longer greys it, dark areas no longer show colours that neither the original nor the draft has, vivid objects do not get more vivid, things with a clear colour of their own (a golden mat) keep their hue, leaves against the sky keep no pale rim, and a clear blue sky does not turn grey when it gets darker.
+- Keep boxes no longer leave bright squares: only boxes around signs and lettering are held at their brightness; boxes around twigs, fruit or people change with their surroundings. Before delivery the change inside each box is compared with the change just outside it (`keep_edges` in the receipt); a photo with a visible square is not delivered, and quick N is used instead.
 - Receipts gain `summary.commit`, the commit the code comes from, so two builds of one version can be told apart.
 - Instructions: a second look for lettering outside the boxes, cut-off letters at an edge may be cropped, the signpost, source sentence and saving note are copied word for word, and a photo that became darker or brighter overall is described as such.
 - Installation: a new workflow, `release-zip.yml`, attaches `photographic-studio.zip` to each published Release; the three READMEs link straight to that zip, and their outdated passages are corrected.

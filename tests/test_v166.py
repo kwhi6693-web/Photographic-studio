@@ -72,11 +72,10 @@ def test_transfer_switch_and_receipt(tmp_path, monkeypatch, case, genre, why):
             assert actual_image.convert('RGB').tobytes() == expected_image.convert('RGB').tobytes()
 
 
-@pytest.mark.parametrize('flag,verdict', [('--g-direct', 'DELIVER_G_DIRECT'), ('--quick-n', 'DELIVER_QUICK_N')])
-def test_other_routes_omit_night_mode(tmp_path, flag, verdict):
+def test_quick_n_has_no_night_switch(tmp_path):
     source, draft, params = real_g('b1_05')
-    result = run_pipeline(source, draft, params, tmp_path / 'out.png', tmp_path / 'r.json', flag, '--genre=night')
-    assert result['verdict'] == verdict
+    result = run_pipeline(source, draft, params, tmp_path / 'out.png', tmp_path / 'r.json', '--quick-n', '--genre=night')
+    assert result['verdict'] == 'DELIVER_QUICK_N'
     assert 'night_mode' not in json.dumps(result)
 
 

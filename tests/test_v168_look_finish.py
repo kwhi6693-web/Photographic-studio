@@ -1,4 +1,4 @@
-"""v1.6.8: a G draft that is far too dark is not delivered as it is, and lifting the look no longer greys the photo.
+"""v1.6.8: a G draft that is far too dark is noted, and lifting the look no longer greys the photo.
 The dark drafts here are real drafts pushed down the way the rejected garden draft of 2026-12-26 was (that photo is not
 in the repository); they check the mechanics, not taste."""
 import json
@@ -6,18 +6,16 @@ import subprocess
 import sys
 
 import numpy as np
-from PIL import Image
 import pytest
 
 from conftest import ROOT, TOOLS
 import g_first
 import look_finish
 import look_route
-import pipeline
 from look_transfer import cv2
 from ps_common import blur, lab_to_lin, load_rgb, save_png, srgb_to_lab, to_srgb
 from redraw_checks import too_dark
-from test_v165 import real_g, run_pipeline
+from test_v165 import real_g
 
 CASES = sorted(p.name for p in (ROOT / 'tests' / 'fixtures' / 'real_g').iterdir() if p.is_dir())
 LIFTED = ['b1_05', 'b2_06', 'b2_08', 'b2_05']     # lake, display table, silk screen; b2_05 is a real dark draft
@@ -113,32 +111,6 @@ def test_real_drafts_are_not_called_too_dark(case):
     aligned, _ = g_first.align_g(photo, load_rgb(draft))
     boxes = g_first.pixel_boxes(g_first.regions_of(json.loads(params.read_text())), photo.shape)
     assert too_dark(srgb_to_lab(photo), srgb_to_lab(aligned), boxes)['too_dark'] is (case == 'b2_05')
-
-
-def test_dark_draft_switches_to_the_look_route_without_a_redraw(tmp_path):
-    source, draft, _ = real_g('b2_10')
-    params, out, receipt = tmp_path / 'p.json', tmp_path / 'o.png', tmp_path / 'r.json'
-    params.write_text('{}')
-    normal = run_pipeline(source, draft, params, out, receipt, '--g-direct', '--g-draw=1')
-    assert normal['verdict'] == 'DELIVER_G_DIRECT' and not normal['steps']['g_first']['too_dark']['too_dark']
-    dark = darker(source, draft, tmp_path / 'dark.png')
-    result = run_pipeline(source, dark, params, out, receipt, '--g-direct', '--g-draw=1')
-    assert result['verdict'] == 'DELIVER_LOOK (G draft too dark)'
-    assert result['summary']['label'] == '原片像素 + G 光色' and result['next'] == []
-    assert result['steps']['g_first']['too_dark']['too_dark'] and result['steps']['look']['g_used'] == 'dark.png'
-    assert result['steps']['look']['dark_floor']['lifted'] and out.exists()
-
-
-def test_failed_look_after_a_dark_draft_delivers_quick_n(tmp_path, monkeypatch):
-    source, draft, _ = real_g('b1_04')
-    params, out, receipt = tmp_path / 'p.json', tmp_path / 'o.png', tmp_path / 'r.json'
-    params.write_text('{}')
-    monkeypatch.setattr(g_first, 'run', lambda *a, **k: {
-        'verdict': 'TOO_DARK', 'next': [], 'output': None, 'steps': {'g_first': {'mode': 'g-direct'}}})
-    monkeypatch.setattr(look_route, 'run', lambda *a, **k: {'verdict': 'FAILED: x'})
-    monkeypatch.setattr(sys, 'argv', ['pipeline.py', *map(str, (source, draft, params, out, receipt)), '--g-direct', '--g-draw=1'])
-    assert pipeline.main() == 0
-    assert json.loads(receipt.read_text())['verdict'] == 'DELIVER_QUICK_N (G draft too dark)' and out.exists()
 
 
 def test_lifted_photo_is_not_too_dark_not_grey_and_not_more_vivid(lifted):

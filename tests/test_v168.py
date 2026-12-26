@@ -1,5 +1,5 @@
-"""v1.6.8: colour tags are read (Display P3 -> sRGB); untagged and sRGB photos keep the v1.6.7 pixels on G direct and quick
-N, and on the look route all but the stray dark colours that look_finish.py takes back."""
+"""v1.6.8: colour tags are read (Display P3 -> sRGB); untagged and sRGB photos keep the v1.6.7 pixels on quick N, and
+on the look route all but the stray dark colours that look_finish.py takes back."""
 import json
 import subprocess
 import sys
@@ -18,7 +18,6 @@ P3 = [FIXTURES / 'real' / '03_canal.jpg', FIXTURES / 'real' / '01_building.png',
       FIXTURES / 'real_g' / 'b2_01' / 'original.jpeg', FIXTURES / 'improve' / '10_cafe_counter.jpg']
 UNCHANGED = {'untagged': ('b2_07',), 'srgb': ('b1_03', 'b1_05')}
 ROUTES = {
-    'g-direct': ({}, ['--g-direct', '--g-draw=1'], 'DELIVER_G_DIRECT'),
     # keep boxes over 40 % of the frame send any photo to "original pixels + G light and colour"
     'look': ({'keep': [{'what': 'test', 'box': [0, 0, .8, .8], 'mode': 'content'}]},
              ['--g-direct', '--g-draw=1'], 'DELIVER_LOOK'),

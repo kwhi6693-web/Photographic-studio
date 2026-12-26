@@ -245,13 +245,15 @@ def resolve_ghost_limit(params, cli_value=None):
 
 def run(source, generated, params, output, genre=None, *, confidence_fallback_area=None,
         darkening_thresholds=(None, None), skip_reason=None, ghost_residual_limit_cli=None,
-        direct=True, draw=1):
+        direct=True, draw=1, draft_only=False):
     """Process a registered G draft. Only the first draft can request a redraw.
 
     A repeat of time shift or clipping is a hard failure on draw 2. The pipeline
     handles delivery without reusing its light or colour. Sentinels, drift and
     physics remain diagnostic, and the existing geometry and keep rules apply.
     Pass output=None to recheck eligibility without rendering a final image.
+    draft_only (v1.6.8, the main route): the same checks and redraw rules, but no photo made of G's pixels: verdict
+    DRAFT_OK, and look_route.py renders the original's pixels with this draft's light and colour.
     """
     if not direct:
         raise ValueError('the non-direct g-first mode was removed in v1.6.2; use --g-direct')
@@ -354,10 +356,11 @@ def run(source, generated, params, output, genre=None, *, confidence_fallback_ar
             sky = sky_mask(lab_source[..., 0])
             precheck['drift'] = measure_drift(lab_source, lab_g, ~sky, darkening_thresholds)
             # v1.6.0: read-only sentinels (texture redraw, invented shadow detail): report and ask for a look, never stop
-            try:
-                precheck['sentinel'] = sentinel.measure(original, aligned, coverage)
-            except Exception as error:  # a sentinel must never cost a delivery
-                precheck['sentinel'] = {'verdict': f'ERROR: {error}'}
+            if not draft_only:
+                try:
+                    precheck['sentinel'] = sentinel.measure(original, aligned, coverage)
+                except Exception as error:  # a sentinel must never cost a delivery
+                    precheck['sentinel'] = {'verdict': f'ERROR: {error}'}
         precheck['confidence'] = {'low_area_outside_keep': None, 'small_flags': [], 'verdict': 'SKIPPED_G_DIRECT'}
 
         failures = []
@@ -442,11 +445,9 @@ def run(source, generated, params, output, genre=None, *, confidence_fallback_ar
             return confirm_objective_failure(reason)
         if objective_only:
             return finish()
-        if steps['too_dark']['too_dark']:
-            # v1.6.8: last, so the redraw rules stay as they were. No redraw: the pipeline delivers the original's
-            # pixels with this draft's light and colour instead
-            steps['verdict'] = 'TOO_DARK'
-            return {'tool': 'g_first.py', 'steps': {'g_first': steps}, 'verdict': 'TOO_DARK',
+        if draft_only:
+            steps['verdict'] = 'DRAFT_OK'
+            return {'tool': 'g_first.py', 'steps': {'g_first': steps}, 'verdict': 'DRAFT_OK',
                     'next': steps['next'], 'output': None}
         save_png(protected, candidate)
         final = steps['physics_final'] = physics(source_grid, candidate, ghost_residual_limit)
