@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Photographic Studio v1.6.7 - look transfer: every output pixel is the ORIGINAL photo's pixel,
+"""Photographic Studio v1.6.8 - look transfer: every output pixel is the ORIGINAL photo's pixel,
 re-toned with the light and colour of the generative result G. Nothing G drew is kept, so no AI texture.
 Usage: python3 look_transfer.py SOURCE G_OUTPUT OUT_PNG [RECEIPT_JSON] [--strength 0..1] [--local 0..1] [--no-sky-trend] [--no-shadow-clamp] [--night] [--pale-sky-mask]
 Output has the SOURCE's size and framing. Deterministic. Needs numpy, Pillow, OpenCV.
@@ -44,6 +44,8 @@ SHADOW_T, SHADOW_CAP = 38.0, 1.75   # v1.4.0: the darkest ~20 % (L* < 38) may ri
 CHROMA_PRESCALE = 1.65              # v1.4.0: output mean chroma at most 1.65x the original (user 2026-11-22: 1.40 dulled G's greens)
 NEUTRAL_C = 8.0                     # v1.4.0: near-neutral in the original - G's colour change halved there
 GLOW_REVIEW_L = 2.5
+OPEN_EDGE = 0.15    # v1.6.8: skies that end at roofs and trees read 0.02-0.05, a sunset's corner 1.0, a painted screen 0.61
+PLAIN_SKY = 3.0     # v1.6.8: distance (L*a*b*) from the sky's own gradient up to which it counts as plain
 
 
 def source_light_support(L, texture):
@@ -66,21 +68,66 @@ def glow_region(residual, valid):
             'peak_xy': [int(xs[i]), int(ys[i])], 'peak_L': round(float(residual[ys[i], xs[i]]), 2)}
 
 
+def open_edge(lab, sky):
+    """v1.6.8: the share of the area's outline that lies on no edge of the photo: ~0 for a sky that ends at roofs and
+    trees, high when only a corner of the sky (a sunset) or part of a pale wall was found."""
+    radius = max(4, min(sky.shape) // 100)
+    near = blur(sky.astype(np.float32), radius)
+    ring = ~sky & (near > 0.25)
+    if not ring.any():
+        return 0.0
+    away = [blur(lab[..., k], 2) - blur(lab[..., k] * sky, radius) / np.maximum(near, 1e-3) for k in range(3)]
+    return float((np.sqrt(sum(d ** 2 for d in away))[ring] < 6).mean())
+
+
+def own_clouds(lab, sky, basis):
+    """v1.6.8: how far (L*a*b*) the photo's own sky is from its broad gradient: ~0 where it is plain, more on its real
+    clouds, veils and contrails. Twigs in front of the sky count as the sky around them. None: no plain sky at all."""
+    radius = max(3, min(sky.shape) // 200)
+    share = np.maximum(blur(sky.astype(np.float32), radius), 1e-3)
+    sample = np.flatnonzero(sky)[::7]
+    design = basis.reshape(-1, basis.shape[-1])[sample]
+    away = np.zeros(sky.shape, np.float32)
+    for k in range(3):
+        tone = blur(lab[..., k] * sky, radius) / share
+        values, use = tone.reshape(-1)[sample], np.ones(len(sample), bool)
+        for _ in range(4):       # the clouds must not pull the gradient towards themselves
+            fit = np.linalg.lstsq(design[use], values[use], rcond=None)[0]
+            use = np.abs(values - design @ fit) < PLAIN_SKY
+            if use.sum() < 50:
+                return None
+        away += (tone - basis @ fit) ** 2
+    return np.sqrt(away)
+
+
 def sky_delta(lab, delta, sky):
-    """Project G's sky change onto a broad trend, independently for L*, a*, b*."""
+    """On a plain sky, keep only the broad gradient of G's change, for L*, a*, b* each: what is left over are clouds that
+    only G drew. v1.6.8: the more a spot differs from plain sky in the photo itself (own_clouds), the more its change may
+    differ too; where the area ends in the middle of the same surface (open_edge) nothing is held back and the step fades
+    out before that border, so no edge shows; the limit on deepening is for a whole pale sky only - in a blue one it left
+    a purple cast."""
     hh, ww = sky.shape
     yy, xx = np.mgrid[0:hh, 0:ww].astype(np.float32)
     basis = np.stack([np.ones_like(xx), xx / ww, yy / hh, (yy / hh) ** 2], -1)
-    sample = sky.copy()
+    own = own_clouds(lab, sky, basis)
+    if own is None:
+        return {}
+    sample = sky & (own < PLAIN_SKY)
     sample &= ((np.arange(ww) % 3) == 0)[None, :]
     sample &= ((np.arange(hh) % 3) == 0)[:, None]
-    if sample.sum() < basis.shape[-1]:
-        sample = sky
-    core = blur(sky.astype(np.float32), max(3, min(hh, ww) // 150)) > 0.2
-    weight = np.clip(blur(core.astype(np.float32), max(3, min(hh, ww) // 200)) * 2, 0, 1)
+    if sample.sum() < 50:
+        return {}
+    outline = open_edge(lab, sky)
+    whole = outline < OPEN_EDGE
+    if whole:
+        core = blur(sky.astype(np.float32), max(3, min(hh, ww) // 150)) > 0.2
+        weight = np.clip(blur(core.astype(np.float32), max(3, min(hh, ww) // 200)) * 2, 0, 1)
+    else:
+        weight = np.clip(blur(sky.astype(np.float32), max(8, min(hh, ww) // 25)) * 2 - 1, 0, 1)
     # Sky colour is judged on the source's median, independent of G's colour.
     blue = float(np.median(lab[..., 2][sky])) < -NEUTRAL_C
-    info = {'sky_area': round(float(sky.mean()), 3), 'source_sky': 'blue' if blue else 'pale'}
+    info = {'sky_area': round(float(sky.mean()), 3), 'source_sky': 'blue' if blue else 'pale',
+            'open_edge': round(outline, 2)}
     info['g_sky_mottle_L'] = round(float(np.std(
         (delta[..., 0] - blur(delta[..., 0], max(8, min(hh, ww) // 6)))[sky])), 2)
     restrained = []
@@ -96,18 +143,18 @@ def sky_delta(lab, delta, sky):
             fit = np.linalg.lstsq(design[clean], values[clean], rcond=None)[0]
         trend = basis @ fit
         mean = float(trend[sky].mean())
-        if k == 0:
-            shift = float(np.clip(mean, -6.5, 3.0) - mean)
+        if k == 0 and whole:
+            shift = float(np.clip(mean, -np.inf if blue else -6.5, 3.0) - mean)
             trend += shift
             # Preserve the broad gradient while capping a sky-only bright
             # patch, even if some of that patch influenced the fit.
             trend = np.minimum(trend, 3.0)
             info['deepening_held_back_L'] = round(max(shift, 0), 2)
             info['brightening_held_back_L'] = round(max(-shift, 0), 2)
-        elif not blue and abs(mean) > 4:
+        elif k and whole and not blue and abs(mean) > 4:
             trend += np.clip(mean, -4, 4) - mean
             restrained.append(round(mean, 1))
-        tolerance = 0.75 if k == 0 else 0.5
+        tolerance = (0.75 if k == 0 else 0.5) + np.maximum(own - 1, 0)
         clipped = np.clip(delta[..., k], trend - tolerance, trend + tolerance)
         if k == 0:
             info['blotch_area_of_sky'] = round(float((np.abs(delta[..., k] - clipped)[sky] > 2).mean()), 3)

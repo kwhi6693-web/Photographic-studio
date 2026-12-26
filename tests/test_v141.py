@@ -75,6 +75,7 @@ def test_sky_trend_controls_clouds_and_overexposure_separately_from_blue(source_
     lab[..., 0] = 83
     lab[..., 2] = source_b
     sky = y < 120
+    lab[~sky] = [35, 2, 6]        # v1.6.8: land; an area that ends in the middle of the same tone is not a whole sky
     delta = np.zeros_like(lab)
     cloud = ((x - 135) ** 2 + (y - 50) ** 2) < 22 ** 2
     delta[..., 0] = -4 + y / 65 + 18 * cloud

@@ -9,6 +9,7 @@
 - 太暗的 AI 稿：G 稿比原片暗太多时（回执 `too_dark`），不交付 G 直出，用同一张 G 稿改走“原片像素 + G 光色”，不补抽。
 - “原片像素 + G 光色”的收尾重写（`optional/look_finish.py`）：防过暗时不再发灰，暗部不冒出原片和 G 稿都没有的颜色，本来就艳的东西不更艳，金黄的竹席这类颜色明确的东西不会变成粉橘，天空和树叶之间不留浅边，蓝天压暗时不发灰。这条路线的成片会和 v1.6.7 不同。
 - 保护框不再留下亮方块：“原片像素 + G 光色”里只有匾额、招牌、文字的框会保亮，枝条、果实、人物的框跟着周围一起变。交付前逐个量框内外的变化差（回执 `keep_edges`），看得出方块就不交付，改用快速 N。
+- 天空：挡掉 AI 凭空画的云的那一步，不再在天空中间留下灰斑或硬边，蓝天里的白云不再发紫。
 - 回执新增 `summary.commit`：代码的提交号，同一版本号也能分清新旧。
 - 执行说明：核对框位时再看一遍框外的字，边缘切残的半截字可以裁；路标、来源句、存图说明照抄原文；整张变暗或变亮要直说。
 - 安装：新增工作流 `release-zip.yml`，发布 Release 时自动附上 `photographic-studio.zip`；三份 README 改为直接下载这个 zip，并改掉过期说明。
@@ -21,6 +22,7 @@ Plainer delivery wording, simpler installation, correct colour reading for Displ
 - Drafts that are far too dark (`too_dark` in the receipt) are not delivered as G direct: the same draft is used for "original pixels + G light & colour" instead, without a second draft.
 - "Original pixels + G light & colour" has a new finishing step (`optional/look_finish.py`): lifting a photo that is too dark no longer greys it, dark areas no longer show colours that neither the original nor the draft has, vivid objects do not get more vivid, things with a clear colour of their own (a golden mat) keep their hue, leaves against the sky keep no pale rim, and a clear blue sky does not turn grey when it gets darker. Finals of this route differ from v1.6.7.
 - Keep boxes no longer leave bright squares: on "original pixels + G light & colour" only boxes around signs and lettering are held at their brightness; boxes around twigs, fruit or people change with their surroundings. Before delivery the change inside each box is compared with the change just outside it (`keep_edges` in the receipt); a photo with a visible square is not delivered, and quick N is used instead.
+- Sky: the step that leaves out clouds only the AI drew no longer leaves a grey patch or a hard edge in the middle of the sky, and white clouds in a blue sky no longer turn purple.
 - Receipts gain `summary.commit`, the commit the code comes from, so two builds of one version can be told apart.
 - Instructions: a second look for lettering outside the boxes, cut-off letters at an edge may be cropped, the signpost, source sentence and saving note are copied word for word, and a photo that became darker or brighter overall is described as such.
 - Installation: a new workflow, `release-zip.yml`, attaches `photographic-studio.zip` to each published Release; the three READMEs link straight to that zip, and their outdated passages are corrected.
