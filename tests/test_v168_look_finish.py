@@ -186,6 +186,37 @@ def test_dark_wood_keeps_its_hue(monkeypatch, needs_floor):
     assert abs(hue(wood) - 32) < 6 and np.hypot(wood[..., 1].mean(), wood[..., 2].mean()) > 3
 
 
+def test_a_pale_lit_wall_stays_warm_but_does_not_turn_pink(monkeypatch):
+    """2026-12-27, third phone run: G drew the sunlit grey wall dark amber; lifted back to the photo's brightness that is
+    pink (hue 83 became 68). The light stays G's: as bright and as strong in colour as before, only the hue is held."""
+    monkeypatch.setattr(look_finish, 'register', lambda *a: (np.eye(3), 200))
+    photo, look = np.zeros((400, 600, 3)), np.zeros((400, 600, 3))
+    photo[:], look[:] = (35, 2, 6), (10, 1, 3)
+    wall = np.s_[60:200, 80:520]
+    photo[wall], look[wall] = (73, 2, 15), (50, 8, 20)
+    results = []
+    for held in (True, False):
+        if not held:
+            monkeypatch.setattr(look_finish, 'PALE_TURN', 180.)
+        result, report = look_finish.finish(picture(photo), picture(look), picture(look))
+        assert report['lifted']
+        results.append(srgb_to_lab(result))
+    inner = np.s_[90:170, 120:480]
+    with_rule, without = (r[inner].reshape(-1, 3).mean(0) for r in results)
+    strength = lambda lab: np.hypot(lab[1], lab[2])
+    assert hue(photo[wall]) - hue(results[1][inner]) > 12 and hue(photo[wall]) - hue(results[0][inner]) < look_finish.PALE_TURN + 1.5
+    assert abs(with_rule[0] - without[0]) < 1 and abs(strength(with_rule) - strength(without)) < 1.5
+    assert strength(with_rule) > strength((73, 2, 15)) + 4                  # still warmer than in the photo
+
+
+def test_lamp_reflections_are_not_taken_for_a_wall(monkeypatch, tmp_path):
+    """b2_05, blue vase: the first version of the rule for pale walls gave the small lamp reflections a red and green edge."""
+    _, _, with_rule, report = finish_case('b2_05', tmp_path)
+    monkeypatch.setattr(look_finish, 'PALE_TURN', 180.)
+    _, _, without, _ = finish_case('b2_05', tmp_path)
+    assert report['lifted'] and np.abs(with_rule - without).max() < 8 / 255
+
+
 def test_no_pale_rim_between_leaves_and_sky(monkeypatch):
     """Phones sharpen a pale line along leaves; when the sky gets deeper the line has to follow it."""
     monkeypatch.setattr(look_finish, 'register', lambda *a: (np.eye(3), 200))
