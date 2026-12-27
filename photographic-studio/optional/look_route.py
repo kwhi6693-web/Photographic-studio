@@ -17,6 +17,9 @@ dark detail). With two G drafts it uses the one whose own texture sentinel is lo
 Dark floor (look_finish.py since v1.6.8): look_transfer may deepen a hazy backlit frame a lot (03: median L* 7.2 -> 3.1,
 the lattice sank into black). The result's median L* is kept at no less than 55 % of the original's, without greying it.
 v1.6.6: night scenes and very dark originals use night transfer; crops must meet the quick N limits.
+Own colour (seamless.hold, as on the main route): the very last step of every photo that leaves here, lifted or not
+(2026-12-27: without a lift a golden mat came out pink). It comes after the redraw checks: a sky G turned from day to
+sunset must be turned down, not coloured back.
 Pure numpy + Pillow apart from look_transfer.py itself (OpenCV or the cvlite stand-in). About 10-20 s.
 """
 import re
@@ -26,11 +29,11 @@ import numpy as np
 
 from keep_regions import regions_of
 from look_finish import finish
-from ps_common import load_rgb, save_png, srgb_to_lab
+from ps_common import lab_to_lin, load_rgb, save_png, srgb_to_lab, to_srgb
 from pipeline import reframe_args, tool
 from quick_n import MIN_AREA, MIN_LONG_SIDE
 from redraw_checks import EDGE_STOP, check_candidate, keep_edges
-from seamless import LIMIT
+from seamless import LIMIT, hold
 
 DARK_MEDIAN, DARK_L, DARK_SHARE = 15.0, 20.0, 0.60
 KEEP_AREA_MAX = 0.40
@@ -179,13 +182,15 @@ def run(source, drafts, params, output, reason, genre=None):
         steps['n_trim'] = {'verdict': trim.get('verdict')}
         if str(trim.get('verdict', '')).startswith('PASS') and trimmed.exists():
             current = trimmed
-        protected = load_rgb(current)
-        steps['redraw_checks'], failure = check_candidate(load_rgb(source_grid), protected, genre)
+        protected, photo = load_rgb(current), load_rgb(source_grid)
+        steps['redraw_checks'], failure = check_candidate(photo, protected, genre)
         if failure:
             steps['objective_failure'] = failure
             steps['verdict'] = 'FAILED: ' + failure
             return steps
-        save_png(protected, output)
+        held, area = hold(srgb_to_lab(photo), srgb_to_lab(protected))
+        steps['own_colour'] = {'changed_area': round(area, 4)}
+        save_png(np.clip(to_srgb(lab_to_lin(held)), 0, 1) if area else protected, output)
     steps['verdict'] = 'DELIVER_LOOK'
     return steps
 

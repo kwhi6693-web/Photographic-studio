@@ -265,6 +265,74 @@ def test_a_golden_mat_g_drew_brown_is_golden_again():
     assert np.abs(held[wall] - draft[wall]).max() < .5
 
 
+def with_a_mat(folder, case, dark=False):
+    """A real photo and its draft with a golden mat laid into both; in the draft it is brown, as G drew it on the phone.
+    Returns the two files, the mat's place well inside its border, and its hue in the photo and in the draft."""
+    from g_first import align_g
+    source, generated, _ = real_g(case)
+    photo = load_rgb(source)
+    draft = align_g(photo, load_rgb(generated))[0]
+    if dark:
+        save_png(draft, folder / 'aligned.png')
+        draft = load_rgb(darker(source, folder / 'aligned.png', folder / 'dark.png'))
+    h, w = photo.shape[:2]
+    y0, y1, x0, x1 = int(.62 * h), int(.80 * h), int(.25 * w), int(.75 * w)
+    y, x = np.mgrid[y0:y1, x0:x1].astype(np.float32)
+    weave = 2.5 * np.sign(np.sin(x / 2.6)) + 1.5 * np.sin(y / 5)
+    files, hues = [], []
+    for name, rgb, (L, a, b) in (('photo.png', photo, (84, 4, 55)), ('draft.png', draft, (56, 26, 50))):
+        lab = srgb_to_lab(rgb)
+        lab[y0:y1, x0:x1] = np.stack([L + weave, np.full_like(x, a), np.full_like(x, b)], -1)
+        save_png(picture(lab), folder / name)
+        files.append(folder / name)
+        hues.append(np.degrees(np.arctan2(b, a)))
+    return files, (y0 + 25, y1 - 25, x0 + 25, x1 - 25), hues
+
+
+@pytest.mark.parametrize('route,options,verdict,lifted', [
+    ('direct', [], 'DELIVER_G_DIRECT', None),
+    ('dark draft', [], 'DELIVER_LOOK (G draft too dark)', True),
+    ('lettering shows', [], 'DELIVER_LOOK (a kept text or person would show as pasted)', False),
+    ('exhibit', ['--genre=museum'], 'DELIVER_LOOK (keep boxes cover > 40 % of the frame)', False),
+])
+def test_a_golden_mat_stays_golden_on_every_route(monkeypatch, tmp_path, route, options, verdict, lifted):
+    """2026-12-27, second phone run of the flower arrangement: G left the label out, the photo went to the look route, needed
+    no lift there, and that one way through had no rule for the mat's own colour: golden (85 degrees) came out pink (61)."""
+    import sys
+    import pipeline
+    (source, draft), (y0, y1, x0, x1), (golden, brown) = with_a_mat(tmp_path, 'b1_05', route == 'dark draft')
+    keep = []
+    if route == 'lettering shows':
+        hopeless(monkeypatch)
+        monkeypatch.setattr('g_first.tool', lambda name, *a: (__import__('ps_common').run_tool if name == 'keep_regions.py' else pipeline.tool)(name, *a))
+        keep = [region('展签', [.1, .1, .3, .3])]
+    if route == 'exhibit':
+        keep = [region('展品', [.1, .1, .9, .95])]
+    params, out, receipt = tmp_path / 'p.json', tmp_path / 'o.png', tmp_path / 'r.json'
+    params.write_text(json.dumps({'keep': keep}))
+    monkeypatch.setattr(sys, 'argv', ['pipeline.py', *map(str, (source, draft, params, out, receipt)), '--g-direct', '--g-draw=1', *options])
+    assert pipeline.main() == 0
+    result = json.loads(receipt.read_text())
+    assert result['verdict'] == verdict
+    if lifted is not None:
+        assert result['steps']['look']['dark_floor']['lifted'] is lifted
+    mat = srgb_to_lab(load_rgb(out))[y0:y1, x0:x1].reshape(-1, 3)
+    hue = np.degrees(np.arctan2(*np.median(mat, 0)[[2, 1]]))
+    assert golden - brown > 20 and golden - hue < TURN + 3, (golden, brown, hue)
+
+
+@pytest.mark.parametrize('case', ['b1_03', 'b1_05', 'b2_05', 'b2_06', 'b2_10', 'c1_05'])
+def test_look_route_leaves_colours_alone_that_did_not_turn(monkeypatch, tmp_path, case):
+    """Lifted (b2_05) or not: without such a thing the own-colour rule changes no pixel of the final."""
+    source, draft, _ = real_g(case)
+    finals = [tmp_path / 'with.png', tmp_path / 'without.png']
+    steps = look_route.run(source, [draft], {}, finals[0], 'test')
+    assert steps['verdict'] == 'DELIVER_LOOK' and steps['own_colour'] == {'changed_area': 0.0}
+    monkeypatch.setattr(look_route, 'hold', lambda photo, look: (look, 0.0))
+    look_route.run(source, [draft], {}, finals[1], 'test')
+    assert np.array_equal(*map(load_rgb, finals))
+
+
 @pytest.mark.parametrize('case', ['b1_03', 'b1_05', 'b2_06', 'b2_07', 'b2_10', 'c1_04', 'c1_05'])
 def test_colours_g_kept_are_left_alone(case):
     from g_first import align_g
