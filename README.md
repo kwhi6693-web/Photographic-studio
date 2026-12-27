@@ -334,6 +334,7 @@ photographic-studio/          ← the skill itself (install this folder)
 │   ├── look_route.py         ← original pixels + G light & colour
 │   ├── quick_n.py            ← deterministic edit when there is no usable G draft
 │   ├── keep_regions.py       ← pastes protected details back from the original
+│   ├── seamless.py           ← puts them back without a visible join, and checks it
 │   ├── keep_preview.py       ← draws the protected boxes for checking
 │   ├── reframe.py            ← crop, straighten, perspective
 │   ├── check_g_output.py     ← scene-match check: blocks a draft that no longer matches the photo

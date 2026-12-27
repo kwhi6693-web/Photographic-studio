@@ -6,10 +6,11 @@ Used by pipeline.py --g-direct, never by hand:
     L* 20 - the same test as quick_n.py's underexposed branch) or the keep boxes cover more than 40 % of the frame
     (an exhibit that fills the picture: G direct would paste most of it back anyway);
   * when G direct fails for good (draw 2, or any other hard failure), before quick N;
-  * v1.6.8: when the G direct photo would have been far too dark (g_first.too_dark).
+  * v1.6.8: when the G direct photo would have been far too dark (g_first.too_dark), or when lettering or people put back
+    into it would show as pasted (g_first.restore.shows): here nothing is pasted.
 Keep boxes: every pixel here is the original's, so a box needs no protection of its own and changes nothing, except around
 lettering (is_sign), which look_finish.py keeps from getting darker. After a lift every box is measured (keep_edges): a
-sign box that would show as a patch is let go, and a photo with a visible patch is not delivered.
+sign box whose edge can be seen (seamless.LIMIT) is let go, and a photo with a visible patch is not delivered.
 2026-11-26 regression (photos 02 glass sunflower, 03 lantern eaves; both G draws rejected): this route beat the quick N
 that was delivered on both; the sentinels on its output read 1.02-1.17 (G direct drafts 1.59-1.66 texture, 2.40-4.04
 dark detail). With two G drafts it uses the one whose own texture sentinel is lower.
@@ -28,18 +29,30 @@ from look_finish import finish
 from ps_common import load_rgb, save_png, srgb_to_lab
 from pipeline import reframe_args, tool
 from quick_n import MIN_AREA, MIN_LONG_SIDE
-from redraw_checks import EDGE_RETRY, EDGE_STOP, check_candidate, keep_edges
+from redraw_checks import EDGE_STOP, check_candidate, keep_edges
+from seamless import LIMIT
 
 DARK_MEDIAN, DARK_L, DARK_SHARE = 15.0, 20.0, 0.60
 KEEP_AREA_MAX = 0.40
-SIGN = re.compile('[匾額额碑籤签]|[联聯](?![合排系接])|牌(?![坊楼樓])|(?<!十)字|[标標][识識志誌牌语語]|印章|[贴貼][纸紙]|海[报報]|[横橫]幅|幌子|'
+SIGN = re.compile('[匾額额碑籤签]|[联聯](?![合排系接])|牌(?![坊楼樓])|(?<!十)字|[标標][识識志誌牌语語]|印章|[贴貼][纸紙]|海[报報]|[横橫]幅|幌子|店招|[门門][头頭]|菜[单單]|[价價][格目]|[中英外日韩韓]文|文案|'
+                  '[图圖圆圓商][标標]|'
                   r'\b(signs?|signage|signboards?|text|letter(s|ing)?|plaques?|captions?|labels?|logos?|inscriptions?|'
-                  r'couplets?|banners?|posters?)\b', re.I)
+                  r'couplets?|banners?|posters?|menus?|prices?)\b', re.I)
+
+
+PERSON = re.compile(r'人(?!造|工|字)|[脸臉]|[游遊]客|[孩童]|僧|和尚|'
+                    r'\b(persons?|people|faces?|man|men|wom[ae]n|child(ren)?|kids?|visitors?|tourists?|monks?|portraits?)\b', re.I)
 
 
 def is_sign(what):
     """Does the brief's own description of a keep box name a sign or lettering?"""
     return bool(SIGN.search(what or ''))
+
+
+def must_stay(what, genre=None):
+    """v1.6.8: may the photo's own pixels never be given up here? Lettering and people come out wrong when G draws them, and
+    in a museum the exhibit is the point. Anything else (a twig, fruit) may stay as G drew it when putting it back shows."""
+    return genre == 'museum' or is_sign(what) or bool(PERSON.search(what or ''))
 
 
 def keep_area(regions, shape=(200, 200)):
@@ -118,12 +131,16 @@ def run(source, drafts, params, output, reason, genre=None):
         draft, look = load_rgb(chosen), load_rgb(looked)
         finished, steps['dark_floor'] = finish(original, draft, look, [region['box'] for region in signs])
         if steps['dark_floor']['lifted'] and regions:          # without a lift the boxes play no part
+            patch = []
+            if any((edge['step'] or 0) > LIMIT for edge in keep_edges(original, finished, signs)):
+                # a step can be seen at the edge of a sign box: is it the box, or G's light running through the place?
+                plain, report = finish(original, draft, look)
+                held = keep_edges(original, finished, signs, plain)
+                patch = [sign for sign, edge in zip(signs, held) if (edge['step'] or 0) > LIMIT]
+                if patch:
+                    kept = [sign['box'] for sign in signs if sign not in patch]
+                    finished, steps['dark_floor'] = finish(original, draft, look, kept) if kept else (plain, report)
             edges = keep_edges(original, finished, regions)
-            patch = [region for region, edge in zip(regions, edges) if region in signs and (edge['step'] or 0) > EDGE_RETRY]
-            if patch:
-                kept = [region['box'] for region in signs if region not in patch]
-                finished, steps['dark_floor'] = finish(original, draft, look, kept)
-                edges = keep_edges(original, finished, regions)
             worst = max(edges, key=lambda edge: edge['step'] or 0)
             steps['keep_edges'] = {'worst': worst['step'], 'worst_what': worst['what'], 'limit': EDGE_STOP,
                                    'signs': [region['what'] for region in signs],

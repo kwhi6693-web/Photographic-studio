@@ -21,6 +21,8 @@ v1.6.3 look route (look_route.py: the original's pixels re-toned with G's light 
   * v1.6.8: when the G-direct photo would be far too dark (steps.g_first.too_dark), this route uses the same draft - no
     redraw - and quick N follows only if it fails. A look with a keep box that shows as a patch (steps.look.keep_edges) is
     not delivered.
+  * v1.6.8: the same when a kept text or person cannot be put back into G's picture without a visible join
+    (steps.g_first.restore.shows). Other boxes are then left as G drew them (steps.g_first.restore.released).
   Verdict DELIVER_LOOK; label "原片像素 + G 光色". A rejected look candidate is never delivered.
 v1.6.2: the v1.4 default route (no flag: finish.py -> settle.py -> harmonize.py ...) and its options (--g-drift,
 --lt-opts, --texture, --settled) were removed from the package; the scripts are archived in the repository's
@@ -265,13 +267,14 @@ def main():
         rec['next'].extend(trial['next'])
         if trial['verdict'].startswith('REDRAW_G'):
             return request_redraw(trial['verdict'])
-        if trial['verdict'] == 'TOO_DARK':
+        if trial['verdict'] in ('TOO_DARK', 'KEEP_SHOWS'):
             Path(out).unlink(missing_ok=True)
-            done = deliver_look([g], 'G draft too dark')
+            why = 'G draft too dark' if trial['verdict'] == 'TOO_DARK' else 'a kept text or person would show as pasted'
+            done = deliver_look([g], why)
             if done is not None:
                 return done
             failure = rec['steps']['look'].get('objective_failure') or rec['steps']['look'].get('keep_failure')
-            return deliver_quick_n('G draft too dark' + (f'; look candidate: {failure}' if failure else ''))
+            return deliver_quick_n(why + (f'; look candidate: {failure}' if failure else ''))
         if trial['verdict'].startswith('FALLBACK'):
             # v1.5.0: a hard G failure delivers quick N in the same command (a few seconds)
             Path(out).unlink(missing_ok=True)

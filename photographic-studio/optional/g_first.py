@@ -10,11 +10,12 @@ import numpy as np
 from PIL import Image
 
 from keep_regions import regions_of
+from seamless import LIMIT, hold
 import sentinel
 import redraw_checks
 from look_transfer import cv2, register
 from pipeline import reframe_args, tool
-from ps_common import blur, box, load_rgb, save_png, sky_mask, srgb_to_lab
+from ps_common import blur, box, lab_to_lin, load_rgb, save_png, sky_mask, srgb_to_lab, to_srgb
 
 SERIOUS_PHYSICS = frozenset(('halo', 'ghost_edges', 'sky_glow', 'tone_order', 'spotlight_glow'))
 REDRAW_HINTS = {
@@ -208,16 +209,27 @@ def pixel_boxes(regions, shape):
             for x0, y0, x1, y1 in (region['box'] for region in regions)]
 
 
-def restore_details(source, aligned, destination, folder, regions, boxes):
+def restore_details(source, aligned, destination, folder, regions, boxes, genre=None, check=True):
+    """v1.6.8: every box is checked for a visible join. What may go is let go (released), what must stay and still shows is
+    listed in `shows`: the pipeline then delivers the original's pixels with G's light, where nothing is put back."""
+    from look_route import must_stay
     tool_name = 'keep_regions_content'
     if not boxes:
-        return {'tool': tool_name, 'boxes': [], 'verdict': 'NO_REGIONS', 'seam_flags': []}
+        return {'tool': tool_name, 'boxes': [], 'verdict': 'NO_REGIONS', 'seam_flags': [], 'kept': [], 'released': [], 'shows': []}
     regions_file = folder / 'keep.json'
-    regions_file.write_text(json.dumps([{**region, 'mode': 'content'} for region in regions]),
+    regions_file.write_text(json.dumps([{**region, 'mode': 'content', 'may_go': not must_stay(region['what'], genre)}
+                                        for region in regions]),
                             encoding='utf-8')
-    report = tool('keep_regions.py', source, aligned, destination, regions_file)
-    return {'tool': tool_name, 'boxes': boxes, 'verdict': report.get('verdict'),
-            'seam_flags': report.get('flags', [])}
+    report = tool('keep_regions.py', source, aligned, destination, regions_file, *(() if check else ('--no-check',)))
+    parts = report.get('regions') or []
+    worst = max((part for part in parts if not part.get('released')), key=lambda part: part['trace'] or 0, default={})
+    return {'tool': tool_name, 'boxes': boxes, 'verdict': report.get('verdict'), 'seam_flags': report.get('flags', []),
+            'limit': LIMIT, 'worst': worst.get('trace'), 'worst_what': worst.get('what'),
+            'kept': [part['what'] for part in parts if part['pasted'] >= .02],
+            'released': [part['what'] for part in parts if part.get('released')],
+            'shows': [part['what'] for part in parts if part.get('flag')],
+            'traces': [{key: part[key] for key in ('what', 'pasted', 'trace', 'trace_at', 'trace_kind', 'released') if key in part}
+                       for part in parts]}
 
 
 def fraction(value, name):
@@ -375,8 +387,15 @@ def run(source, generated, params, output, genre=None, *, confidence_fallback_ar
         if direct and precheck.get('sentinel', {}).get('flags'):
             steps['next'].append(sentinel.recheck_note(precheck['sentinel']))
 
+        if not objective_only:
+            held, area = hold(lab_source, lab_g)      # v1.6.8: a golden mat G drew brown is golden again
+            steps['own_colour'] = {'changed_area': round(area, 4)}
+            if area:
+                current = folder / 'held.png'
+                save_png(np.clip(to_srgb(lab_to_lin(held)), 0, 1), current)
         restored = folder / 'restored.png'
-        steps['restore'] = restore_details(source_grid, current, restored, folder, regions, boxes)
+        steps['restore'] = restore_details(source_grid, current, restored, folder, regions, boxes, genre,
+                                           check=not (objective_only or steps['too_dark']['too_dark']))    # not delivered then
         if boxes:
             if not restored.exists() or str(steps['restore']['verdict']).startswith('STOP'):
                 return finish('keep restore failed')
@@ -447,6 +466,11 @@ def run(source, generated, params, output, genre=None, *, confidence_fallback_ar
             # pixels with this draft's light and colour instead
             steps['verdict'] = 'TOO_DARK'
             return {'tool': 'g_first.py', 'steps': {'g_first': steps}, 'verdict': 'TOO_DARK',
+                    'next': steps['next'], 'output': None}
+        if steps['restore'].get('shows'):
+            # v1.6.8: lettering or people that cannot be put back without a trace: same way out, no redraw
+            steps['verdict'] = 'KEEP_SHOWS'
+            return {'tool': 'g_first.py', 'steps': {'g_first': steps}, 'verdict': 'KEEP_SHOWS',
                     'next': steps['next'], 'output': None}
         save_png(protected, candidate)
         final = steps['physics_final'] = physics(source_grid, candidate, ghost_residual_limit)

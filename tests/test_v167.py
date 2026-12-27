@@ -467,6 +467,19 @@ def test_real_g_zero_false_positives(fixture_run):
         path.write_text(json.dumps(reports))
 
 
+def assert_only_the_keep_boxes_changed(new, updated, original):
+    """v1.6.8 puts keep boxes back in another way (seamless.py). Everything away from them stays pixel for pixel."""
+    difference = np.abs(np.asarray(updated).astype(int) - np.asarray(original).astype(int)).max(-1)
+    restore, trim = new['steps']['g_first']['restore'], new['steps']['g_first'].get('edge_trim')
+    left, top = trim['px_trimmed_left_top_right_bottom'][:2] if trim else (0, 0)
+    assert new['steps']['g_first']['reframe']['verdict'] == 'NO_REFRAME' and difference.any()
+    reach = round(100 * min(difference.shape) / 1152)       # a border may move out by 90 px of 1152, and is soft
+    for x0, y0, x1, y1 in restore['boxes']:
+        difference[max(0, y0 - top - reach):y1 - top + reach, max(0, x0 - left - reach):x1 - left + reach] = 0
+    assert not difference.any()
+    assert not restore['shows'] and not restore['released'] and restore['worst'] <= restore['limit']
+
+
 def test_real_g_v166_pixels(fixture_run, baseline, baseline_v167):
     case, inputs, options, after, new = fixture_run
     before = after.with_name('old.png')
@@ -484,6 +497,8 @@ def test_real_g_v166_pixels(fixture_run, baseline, baseline_v167):
             assert original.size == updated.size
             if new['summary']['label'].startswith('原片像素'):
                 assert_only_the_look_finish_changed(new, updated, original, inputs[0])
+            elif new['steps']['g_first']['restore']['boxes']:
+                assert_only_the_keep_boxes_changed(new, updated, original)
             else:
                 assert original.tobytes() == updated.tobytes()
     else:

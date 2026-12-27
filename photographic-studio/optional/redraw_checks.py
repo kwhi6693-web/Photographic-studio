@@ -9,7 +9,7 @@ BLUE_MIN_SHARE = 0.05
 SKY_CHANGE_SHARE = 0.70
 CLIP_SHARE = 0.05
 DARK_RATIO, DARK_DROP, DARK_BLACK, DARK_CRUSHED = 0.50, 6.0, 10.0, 0.45
-EDGE_RETRY, EDGE_STOP = 4.0, 6.0     # keep_edges: a sign box is let go above the first, nothing is delivered above the second
+EDGE_STOP = 6.0     # keep_edges without `plain`: nothing is delivered above this. Sign boxes are let go above seamless.LIMIT
 EDGE_GAP = 12                        # px on either side of a box edge, clear of its soft border
 
 HINT = ('补抽第 2 张 G，沿用同一提示词；再用 --g-direct --g-draw=2 '
@@ -33,15 +33,17 @@ def too_dark(source_lab, draft_lab, boxes=()):
             'ratio': round(ratio, 2)}
 
 
-def keep_edges(source, final, regions):
+def keep_edges(source, final, regions, plain=None):
     """v1.6.8: does a keep box show as a patch? How much the photo changed just inside each side of a box against just
     outside it, only where the photo itself has the same tone on both sides (an object's own outline is no patch).
     Per box the worst side: inside / outside = change of L* there, step = the difference in L*, a*, b* together; None when
     nothing can be compared. 2026-12-26: the two bright squares on the wall read 20 and 19; on 17 finished photos without
-    any box treatment 680 random boxes stayed under 3.5."""
+    any box treatment 680 random boxes stayed under 3.5.
+    plain: the same photo without any box treatment. Then only what the boxes themselves did counts, and no treatment reads
+    exactly 0, so seamless.LIMIT applies."""
     smooth = lambda x: np.stack([blur(x[..., c], 2) for c in range(3)], -1)
     photo = smooth(srgb_to_lab(source))
-    change = smooth(srgb_to_lab(final)) - photo
+    change = smooth(srgb_to_lab(final)) - (photo if plain is None else smooth(srgb_to_lab(plain)))
     h, w = photo.shape[:2]
     report = []
     for region in regions:

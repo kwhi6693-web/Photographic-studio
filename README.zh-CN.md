@@ -334,6 +334,7 @@ photographic-studio/          ← skill 本体（安装这个目录）
 │   ├── look_route.py         ← 原片像素 + G 光色
 │   ├── quick_n.py            ← 没有可用 G 稿时的确定性出片
 │   ├── keep_regions.py       ← 把要保护的细节从原片贴回
+│   ├── seamless.py           ← 贴回时不留痕迹，并逐框检查
 │   ├── keep_preview.py       ← 画出保护框，供核对
 │   ├── reframe.py            ← 裁切、拉直、透视矫正
 │   ├── check_g_output.py     ← 场景对应检查：G 稿和原片对不上时拦下

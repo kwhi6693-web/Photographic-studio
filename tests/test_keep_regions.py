@@ -3,6 +3,7 @@ import json
 import numpy as np
 from conftest import ROOT, run_tool, load
 from ps_common import srgb_to_lab, blur
+from seamless import LIMIT
 from test_v167 import save_untagged, standard_srgb
 
 REAL = ROOT / 'tests' / 'fixtures' / 'real'
@@ -64,7 +65,7 @@ def test_content_mode_removes_what_g_repainted_and_keeps_the_scene_tone(tmp_path
     assert err_after < 0.5 * err_before
     warm = region(k, inner)[..., 2].mean() - region(o, inner)[..., 2].mean()
     assert warm > 1.5   # the scene's warmth still reaches the panel (v1.4.0: G's colour is pre-scaled to 1.40x, was > 2)
-    assert rec['regions'][0]['seam_dE'] <= 3.0 and not rec['flags'], rec
+    assert rec['regions'][0]['trace'] <= LIMIT and not rec['flags'], rec   # v1.6.8: was seam_dE <= 3
 
 
 def test_no_regions_changes_nothing(tmp_path):
