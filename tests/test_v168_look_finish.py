@@ -396,6 +396,7 @@ def warm_scene(object0, object1):
 
 @pytest.mark.parametrize('object0,object1,expected', [
     ((79, 5, 55), (51, 13, 32), (80, 82)),       # a golden mat G drew amber: 85 degrees may turn by 4, not by 17
+    ((81, 7.5, 56), (48, 19, 38.5), (77.5, 80)),  # the same mat in the phone's draft, brighter than white can be once lifted
     ((60, 3, 17), (45, 9, 26), (68, 74)),        # sunlit stone has little colour of its own: it takes G's warm light
     ((66, 0, 42), (52, 3, 43), (85, 88)),        # sunlit leaves G turned by 4 degrees: as G drew them
 ])

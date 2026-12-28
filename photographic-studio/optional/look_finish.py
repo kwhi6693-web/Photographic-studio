@@ -98,13 +98,27 @@ def smooth_ab(lab):
     return np.stack([blur(lab[..., 1], 3), blur(lab[..., 2], 3)], -1)
 
 
-def outside(photo, draft, lab, L0, L):
-    """how far the colour of lab is from everything between the photo's and G's at the same brightness: what to add"""
+def outside(photo, draft, lab, L0, L, held=False):
+    """how far the colour of lab is from everything between the photo's and G's at the same brightness: what to add.
+    held: the photo's hue as strong as G's colour is allowed as well - that is what rule 2 makes of a golden mat"""
     a = smooth_ab(lin_to_lab(np.clip(at_brightness(photo, L0, L), 0, 1)))
     b = smooth_ab(lin_to_lab(np.clip(at_brightness(draft, lin_to_lab(draft)[..., 0], L), 0, 1)))
-    d, p = b - a, smooth_ab(lab)
-    k = np.clip(((p - a) * d).sum(-1) / np.maximum((d * d).sum(-1), 1e-6), 0, 1)[..., None]
-    return a + k * d - p
+    p = smooth_ab(lab)
+
+    def to_line(a, b):
+        d = b - a
+        return a + np.clip(((p - a) * d).sum(-1) / np.maximum((d * d).sum(-1), 1e-6), 0, 1)[..., None] * d - p
+    miss = to_line(a, b)
+    if not held:
+        return miss
+    size = lambda v: np.hypot(v[..., 0], v[..., 1])[..., None]
+    c = a * np.maximum(size(b) / np.maximum(size(a), 1), 1)
+    for other in (to_line(b, c), to_line(c, a)):
+        miss = np.where(size(other) < size(miss), other, miss)
+    side = lambda u, v: (v[..., 0] - u[..., 0]) * (p[..., 1] - u[..., 1]) - (v[..., 1] - u[..., 1]) * (p[..., 0] - u[..., 0])
+    ab, bc, ca = side(a, b), side(b, c), side(c, a)
+    within = ((ab > 0) & (bc > 0) & (ca > 0)) | ((ab < 0) & (bc < 0) & (ca < 0))
+    return miss * (1 - within)[..., None]
 
 
 def clean_dark(photo, draft, look, L0, L):
@@ -343,14 +357,15 @@ def finish(original, draft, looked, boxes=()):
     # hue is held: brightness and strength of colour, so G's contrast and warmth, stay as they are
     # (averaged over the warm pixels only: blue glaze beside a gold rim would turn the rim green)
     angle = lambda lab: np.arctan2(wide_blur(f32(lab[..., 2] * warm), 6), wide_blur(f32(lab[..., 1] * warm), 6))
-    turn = np.angle(np.exp(1j * (angle(la) - angle(lab0))))
+    # all on the unclipped colour. A copy clipped at white is duller and yellower: turned itself, its border showed as a hard
+    # yellow spot; measured on it, a golden mat was turned back too little (2026-12-28: 74 degrees instead of 78)
+    full = lin_to_lab(theirs)
+    turn = np.angle(np.exp(1j * (angle(full) - angle(lab0))))
     beyond = lambda degrees: turn - np.clip(turn, -np.deg2rad(degrees), np.deg2rad(degrees))
     tint = wide_blur(f32(chroma0), 6)
     coloured = ramp(tint, *COLOURED)
     wall = ramp(wide_blur(warm, min(h, w) / 50), 0.45, 0.75)         # a lit surface, not the reflection of a lamp on a vase
     back = f32((beyond(TURN) * coloured + beyond(PALE_TURN) * ramp(tint, *PALE) * (1 - coloured) * wall) * warm)
-    # from the unclipped colour: a copy clipped at white is duller, and its border showed as a hard yellow spot
-    full = lin_to_lab(theirs)
     kept = full.copy()
     kept[..., 1] = full[..., 1] * np.cos(back) + full[..., 2] * np.sin(back)
     kept[..., 2] = full[..., 2] * np.cos(back) - full[..., 1] * np.sin(back)
@@ -375,7 +390,7 @@ def finish(original, draft, looked, boxes=()):
         # on gold). Only where G drew what is in the photo, or its leaf would colour a flower. Not the sky, that is deepened
         # on purpose
         full = lin_to_lab(np.maximum(out, 0))
-        miss = outside(photo, to_linear(aligned), full, L0, full[..., 0])
+        miss = outside(photo, to_linear(aligned), full, L0, full[..., 0], held=True)
         weight = ramp(np.linalg.norm(miss, axis=-1), *FOREIGN) * agree * (1 - sky) * ramp(L, 6, 14)
         report['foreign_colour_fixed'] = round(float((weight > 0.3).mean()), 3)
         full[..., 1:] += miss * weight[..., None]
