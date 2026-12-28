@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Photographic Studio v1.6.7 - pipeline: everything after the G call, in one command.
+"""Photographic Studio v1.6.8 - pipeline: everything after the G call, in one command.
 Usage: python3 pipeline.py SOURCE G_OUTPUT PARAMS_JSON OUT_PNG [RECEIPT_JSON] --g-direct [--g-draw=2 --g-prev=G1 --redraw-reason=code:REASON] [--genre=museum|night]
        python3 pipeline.py SOURCE SOURCE PARAMS_JSON OUT_PNG [RECEIPT_JSON] --quick-n
   SOURCE      the original photo;  G_OUTPUT  the host's generative edit (SOURCE / --no-g when there is no G)
@@ -18,6 +18,11 @@ v1.6.3 look route (look_route.py: the original's pixels re-toned with G's light 
     frame tries the look route first; the finished candidate is checked after crop and highlight protection;
   * on other hard G-direct failures it is tried before quick N; with --g-prev=G1 on
     draw 2 it uses whichever eligible draft has the lower texture sentinel.
+  * v1.6.8: when the G-direct photo would be far too dark (steps.g_first.too_dark), this route uses the same draft - no
+    redraw - and quick N follows only if it fails. A look with a keep box that shows as a patch (steps.look.keep_edges) is
+    not delivered.
+  * v1.6.8: the same when a kept text or person cannot be put back into G's picture without a visible join
+    (steps.g_first.restore.shows). Other boxes are then left as G drew them (steps.g_first.restore.released).
   Verdict DELIVER_LOOK; label "原片像素 + G 光色". A rejected look candidate is never delivered.
 v1.6.2: the v1.4 default route (no flag: finish.py -> settle.py -> harmonize.py ...) and its options (--g-drift,
 --lt-opts, --texture, --settled) were removed from the package; the scripts are archived in the repository's
@@ -26,17 +31,41 @@ v1.6.5 receipt summary: every receipt gets a "summary" block (added; no existing
   skill_version, mode, source_file, source_size, output_size, output_exists, g_draw (null unless --g-draw was given),
   status, label and reframed. Values that cannot be read are null and listed in summary.missing - never guessed.
   It is written after the image work, so it never changes a pixel. optional/batch_check.py reads it at the end of a batch.
+  v1.6.8: summary.commit is the commit the code was packaged from (+changed: edited since; unknown: a copy without it).
 v1.6.6: pass genre to both look-route entries for night-aware transfer and enforce the shared crop limits.
 Deterministic; never asks; does not call G.
 """
-import json, subprocess, sys
+import json, re, subprocess, sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-SKILL_VERSION = 'v1.6.7'
+SKILL_VERSION = 'v1.6.8'
 KNOWN_SWITCHES = {'--g-direct', '--quick-n', '--no-g'}
 KNOWN_OPTIONS = {'genre', 'g-draw', 'g-prev', 'redraw-reason', 'ghost-residual-limit'}
 LABELS = (('DELIVER_LOOK', '原片像素 + G 光色'), ('DELIVER_QUICK_N', 'N 直出'), ('DELIVER', 'G 直出 + 细节贴回'))
+
+
+def commit():
+    """The commit this code comes from: git archive writes it into COMMIT when the zip is built; a checkout asks git."""
+    package = HERE.parent
+    try:
+        packed = (package / 'COMMIT').read_text(encoding='utf-8').strip()
+    except OSError:
+        return 'unknown'
+    if re.fullmatch('[0-9a-f]{40}', packed):
+        return packed[:12]
+    git = lambda *a: subprocess.run(['git', '-C', str(package), *a], capture_output=True, text=True)
+    try:
+        top = git('rev-parse', '--show-toplevel', 'HEAD')
+        if top.returncode:
+            return 'unknown'
+        folder, head = top.stdout.split('\n')[:2]
+        # not some other repository that this copy happens to lie in
+        if Path(folder).resolve() / 'photographic-studio' != package.resolve() or git('ls-files', '--error-unmatch', 'COMMIT').returncode:
+            return 'unknown'
+        return head[:12] + ('+changed' if git('diff', '--quiet', 'HEAD', '--', '.').returncode else '')
+    except OSError:
+        return 'unknown'
 
 
 def image_size(path):
@@ -66,7 +95,7 @@ def summary(rec, src, out, mode, g_draw):
             label += '＋重构'
     else:
         reframed = None
-    s = {'skill_version': SKILL_VERSION, 'mode': mode, 'source_file': Path(src).name,
+    s = {'skill_version': SKILL_VERSION, 'commit': commit(), 'mode': mode, 'source_file': Path(src).name,
          'source_size': image_size(src), 'output_size': image_size(output) if exists else None,
          'output_exists': exists, 'g_draw': g_draw, 'status': status, 'label': label, 'reframed': reframed}
     needed = ['source_size'] + (['g_draw'] if mode == 'g-direct' else []) + (['output_size'] if status == 'DELIVER' else [])
@@ -238,6 +267,14 @@ def main():
         rec['next'].extend(trial['next'])
         if trial['verdict'].startswith('REDRAW_G'):
             return request_redraw(trial['verdict'])
+        if trial['verdict'] in ('TOO_DARK', 'KEEP_SHOWS'):
+            Path(out).unlink(missing_ok=True)
+            why = 'G draft too dark' if trial['verdict'] == 'TOO_DARK' else 'a kept text or person would show as pasted'
+            done = deliver_look([g], why)
+            if done is not None:
+                return done
+            failure = rec['steps']['look'].get('objective_failure') or rec['steps']['look'].get('keep_failure')
+            return deliver_quick_n(why + (f'; look candidate: {failure}' if failure else ''))
         if trial['verdict'].startswith('FALLBACK'):
             # v1.5.0: a hard G failure delivers quick N in the same command (a few seconds)
             Path(out).unlink(missing_ok=True)
@@ -266,7 +303,7 @@ def main():
                 done = deliver_look(drafts, reason, used_draw=used_draw)
                 if done is not None:
                     return done
-                look_failure = rec['steps']['look'].get('objective_failure')
+                look_failure = rec['steps']['look'].get('objective_failure') or rec['steps']['look'].get('keep_failure')
                 if look_failure:
                     reason = 'look candidate: ' + look_failure
             return deliver_quick_n(reason)

@@ -9,7 +9,7 @@ import sys
 import tarfile
 
 import numpy as np
-from PIL import Image, ImageDraw
+from PIL import Image, ImageCms, ImageDraw, ImageOps
 import pytest
 
 import g_first
@@ -17,7 +17,7 @@ import look_route
 import pipeline
 import sentinel
 from conftest import ROOT
-from ps_common import load_rgb, srgb_to_lab
+from ps_common import blur, load_rgb, sky_surfaces, srgb_to_lab
 from redraw_checks import clipping, time_shift
 from test_v165 import real_g, run_pipeline
 
@@ -25,6 +25,11 @@ FIXTURES = ROOT / 'tests' / 'fixtures'
 # v1.6.7 promises unchanged pixels against this v1.6.6 release on clean fixtures.
 PIXEL_BASELINE_TAG = 'v1.6.6'
 PIXEL_BASELINE_COMMIT = '55e9737a33d19ab82d29369e5318ddc14b83ee57'
+# v1.6.8 reads the colour tag. These five originals are Display P3, so their baseline is the original
+# converted to sRGB first and then processed by v1.6.7. Every other fixture keeps the v1.6.6 comparison.
+P3_BASELINE_TAG = 'v1.6.7'
+P3_BASELINE_COMMIT = '5e19257af28caab292c2ee36b27bc6a68987a526'
+P3_CASES = {'b2_01', 'b2_02', 'b2_03', 'b2_04', '10_cafe_counter'}
 REAL = sorted(folder.name for folder in (FIXTURES / 'real_g').iterdir() if folder.is_dir())
 IMPROVE = sorted(path.name.removesuffix('_g.png') for path in (FIXTURES / 'improve').glob('*_g.png'))
 SYNTHETIC = {
@@ -377,21 +382,56 @@ def test_skill_redraw_and_crop_contract():
     assert '否则保留必裁框' in skill
 
 
-@pytest.fixture(scope='session')
-def baseline(tmp_path_factory):
-    output = tmp_path_factory.mktemp('v166')
+def fetch_release(output, tag, expected):
+    """The package of a published release, fetched at depth 1 and checked against its pinned commit."""
     shallow = output / 'git'
     subprocess.run(['git', 'init', '--quiet', str(shallow)], check=True)
     origin = subprocess.check_output(['git', 'remote', 'get-url', 'origin'], cwd=ROOT, text=True).strip()
-    tag_ref = f'refs/tags/{PIXEL_BASELINE_TAG}'
+    tag_ref = f'refs/tags/{tag}'
     subprocess.run(['git', 'fetch', '--quiet', '--depth=1', '--no-tags', origin, f'{tag_ref}:{tag_ref}'],
                    cwd=shallow, check=True)
     commit = subprocess.check_output(['git', 'rev-parse', f'{tag_ref}^{{commit}}'], cwd=shallow, text=True).strip()
-    assert commit == PIXEL_BASELINE_COMMIT
-    archive = subprocess.check_output(['git', 'archive', commit, 'photographic-studio/optional'], cwd=shallow)
+    assert commit == expected
+    archive = subprocess.check_output(['git', 'archive', commit, 'photographic-studio'], cwd=shallow)
     with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
         tar.extractall(output, filter='data')
     return output / 'photographic-studio' / 'optional' / 'pipeline.py'
+
+
+@pytest.fixture(scope='session')
+def baseline(tmp_path_factory):
+    return fetch_release(tmp_path_factory.mktemp('v166'), PIXEL_BASELINE_TAG, PIXEL_BASELINE_COMMIT)
+
+
+@pytest.fixture(scope='session')
+def baseline_v167(tmp_path_factory):
+    return fetch_release(tmp_path_factory.mktemp('v167'), P3_BASELINE_TAG, P3_BASELINE_COMMIT)
+
+
+def standard_srgb(source):
+    """The reference conversion, written out here on purpose instead of calling the tool under test."""
+    with Image.open(source) as image:
+        profile = ImageCms.ImageCmsProfile(io.BytesIO(image.info['icc_profile']))
+        upright = ImageOps.exif_transpose(image).convert('RGB')
+    return ImageCms.profileToProfile(upright, profile, ImageCms.createProfile('sRGB'), outputMode='RGB')
+
+
+def save_untagged(image, path):
+    Image.fromarray(np.asarray(image)).save(path)
+    return path
+
+
+def assert_only_the_look_finish_changed(result, new, old, source=None):
+    """v1.6.8 finishes the look route differently (look_finish.py): a photo that does not need the dark floor keeps its
+    pixels but for stray dark colours; one that needs it is lifted without greying (tests/test_v168_look_finish.py).
+    source: leave out the area the sky step works on, which v1.6.8 changes on purpose (tests/test_v168_sky.py)."""
+    if not result['steps']['look']['dark_floor']['lifted']:
+        change = np.abs(np.asarray(new.convert('RGB'), np.int16) - np.asarray(old.convert('RGB'), np.int16)).mean(-1)
+        if source is not None:
+            sky = sky_surfaces(srgb_to_lab(load_rgb(source))).astype(np.float32)
+            assert sky.shape == change.shape
+            change = change[blur(sky, 12) < .01]
+        assert change.mean() < 1
 
 
 @pytest.fixture(scope='session', params=REAL + IMPROVE)
@@ -427,9 +467,26 @@ def test_real_g_zero_false_positives(fixture_run):
         path.write_text(json.dumps(reports))
 
 
-def test_real_g_v166_pixels(fixture_run, baseline):
-    _, inputs, options, after, new = fixture_run
+def assert_only_the_keep_boxes_changed(new, updated, original):
+    """v1.6.8 puts keep boxes back in another way (seamless.py). Everything away from them stays pixel for pixel."""
+    difference = np.abs(np.asarray(updated).astype(int) - np.asarray(original).astype(int)).max(-1)
+    restore, trim = new['steps']['g_first']['restore'], new['steps']['g_first'].get('edge_trim')
+    left, top = trim['px_trimmed_left_top_right_bottom'][:2] if trim else (0, 0)
+    assert new['steps']['g_first']['reframe']['verdict'] == 'NO_REFRAME' and difference.any()
+    reach = round(100 * min(difference.shape) / 1152)       # a border may move out by 90 px of 1152, and is soft
+    for x0, y0, x1, y1 in restore['boxes']:
+        difference[max(0, y0 - top - reach):y1 - top + reach, max(0, x0 - left - reach):x1 - left + reach] = 0
+    assert not difference.any()
+    assert not restore['shows'] and not restore['released'] and restore['worst'] <= restore['limit']
+
+
+def test_real_g_v166_pixels(fixture_run, baseline, baseline_v167):
+    case, inputs, options, after, new = fixture_run
     before = after.with_name('old.png')
+    if case in P3_CASES:
+        # v1.6.8: the correct result for a Display P3 original is v1.6.7 on the converted original.
+        inputs = [str(save_untagged(standard_srgb(inputs[0]), after.with_name('converted.png'))), *inputs[1:]]
+        baseline = baseline_v167
     old = subprocess.run([sys.executable, '-B', str(baseline), *inputs, str(before), *options],
                          text=True, capture_output=True, check=True)
     old_summary = json.loads(old.stdout)['summary']
@@ -437,6 +494,12 @@ def test_real_g_v166_pixels(fixture_run, baseline):
     assert old_summary['label'] == new['summary']['label']
     if before.exists():
         with Image.open(before) as original, Image.open(after) as updated:
-            assert original.size == updated.size and original.tobytes() == updated.tobytes()
+            assert original.size == updated.size
+            if new['summary']['label'].startswith('原片像素'):
+                assert_only_the_look_finish_changed(new, updated, original, inputs[0])
+            elif new['steps']['g_first']['restore']['boxes']:
+                assert_only_the_keep_boxes_changed(new, updated, original)
+            else:
+                assert original.tobytes() == updated.tobytes()
     else:
         assert not after.exists()

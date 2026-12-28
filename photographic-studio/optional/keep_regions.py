@@ -1,23 +1,27 @@
 #!/usr/bin/env python3
-"""Photographic Studio v1.6.7 - keep regions: what the director brief says must not change really does not change.
-Usage: python3 -I keep_regions.py ORIGINAL EDITED OUT_PNG REGIONS_JSON [RECEIPT_JSON]
+"""Photographic Studio v1.6.8 - keep regions: what the director brief says must not change really does not change.
+Usage: python3 -I keep_regions.py ORIGINAL EDITED OUT_PNG REGIONS_JSON [RECEIPT_JSON] [--no-check]
   ORIGINAL      the original photo;  EDITED  the edited photo (same scene; resized to the original if needed)
   REGIONS_JSON  a list, or {"keep": [...]} (the grade parameters of finish.py), of
                 {"what": "painted screen", "box": [x0, y0, x1, y1] (fractions of the frame), "mode": "colour" | "content"}
   mode colour  (default) the region keeps the ORIGINAL's colour (Lab a, b); its brightness follows the edit, so it
                lights up with the rest of the photo and does not stand out as a patch. For colours the edit must not
                carry into this region (a whole-frame colour shift spilling onto a sign, glass, a wall that must stay).
-  mode content the region keeps the original's own detail, local brightness and local colour; only the edit's
-               large-scale change of light and colour (about 1/15 of the short edge and wider) is carried over, so the
-               region still sits in the new light and tone. For content the edit repainted (G drew something that is
-               not there): what G drew does not come through, the overall warmth of the scene does.
-Boxes from the brief are rough: each mask is pulled to the original's own edges (edge-aware, guided by the original)
-and feathered. A seam check compares the colour step across each region's border with the step in the original;
+  mode content the region keeps the original's own detail in the edit's light and colour. For content the edit repainted
+               (G drew something that is not there): what G drew does not come through, the light of the scene does.
+               v1.6.8 (seamless.py): each material takes the change the same material got around it; only what the edit
+               really changed is replaced; the border runs where both pictures agree. Until then the change was one wide
+               average, which left yellow patches on a mat and squares of coarser wall (2026-12-27 flower arrangement).
+               Every region is then checked for a visible join (trace). Above seamless.LIMIT a wider border is tried;
+               if it still shows, a region marked "may_go" is let go (recorded as released: the edit's own pixels stay,
+               which have no join), any other stays and is flagged KEEP_SHOWS for the caller to take another route.
+               --no-check: for a picture that will not be delivered; nothing is measured, nothing let go.
+mode colour: boxes from the brief are rough, so each mask is pulled to the original's own edges (edge-aware, guided by the
+original) and feathered. A seam check compares the colour step across each region's border with the step in the original;
 a step above 3 dE is retried once with a wider transition; only a step above 6 dE is flagged (KEEP_SEAM, v1.6.0).
 v1.6.0: boxes smaller than 16 px on a side are widened around their centre (recorded as widened_to), not dropped;
 each region is computed in a padded window around its box (same result, much faster with many boxes).
-Deterministic, pure numpy + Pillow. No pixel is invented: inside a region every value comes from the original or is
-the edit's own brightness.
+Deterministic, pure numpy + Pillow. No pixel is invented: inside a region every value comes from the original or the edit.
 """
 import json, sys
 from pathlib import Path
@@ -25,6 +29,7 @@ import numpy as np
 from PIL import Image
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from ps_common import load_rgb, save_png, to_linear, to_srgb, lin_to_lab, lab_to_lin, blur, guided, sha256
+from seamless import LIMIT, Join, trace
 
 SEAM_MAX = 3.0     # above this a wider transition is tried once
 SEAM_FLAG = 6.0    # v1.6.0: only a step above this is flagged (3-6 dE on a smooth border was not visible in accepted finals)
@@ -42,7 +47,8 @@ def regions_of(obj):
         if x1 <= x0 or y1 <= y0:
             continue                      # v1.6.0: only empty boxes are dropped; small ones are widened in apply()
         out.append({'what': str(r.get('what', ''))[:80], 'box': [x0, y0, x1, y1],
-                    'mode': 'content' if r.get('mode') == 'content' else 'colour'})
+                    'mode': 'content' if r.get('mode') == 'content' else 'colour',
+                    **({'may_go': True} if r.get('may_go') is True else {})})
     return out
 
 
@@ -96,18 +102,89 @@ def _widen(box, h, w):
     return out, widened
 
 
-def apply(o, e, regs):
+def touch(a, b, gap):
+    return a[0] < b[2] + gap and b[0] < a[2] + gap and a[1] < b[3] + gap and b[1] < a[3] + gap
+
+
+def groups_of(boxes, gap):
+    """Indexes of the boxes that touch one another (or nearly), group by group."""
+    left, groups = list(range(len(boxes))), []
+    while left:
+        group = [left.pop(0)]
+        for i in group:
+            near = [j for j in left if touch(boxes[i], boxes[j], gap)]
+            group += near
+            left = [j for j in left if j not in near]
+        groups.append(sorted(group))
+    return groups
+
+
+def put_back(photo, draft, regs, check=True):
+    """The content regions, in L*a*b*. Returns (result, per-region records). check=False: trace is None throughout."""
+    H, W = photo.shape[:2]
+    sized = [_widen(r['box'], H, W) for r in regs]
+    boxes = [box for box, _ in sized]
+    result, recs = draft.copy(), [None] * len(regs)
+    for group in groups_of(boxes, .01):
+        join = Join(photo, draft, [boxes[i] for i in group])
+        relit = draft.copy()
+        relit[join.where] = join.picture
+        before = result[join.where].copy()                   # a neighbouring group may already be in this window
+        reach, found, first, settled = dict.fromkeys(group, 1), {}, {}, set()
+        look_at = list(group)
+        while True:
+            mask = join.mask({group.index(i): far for i, far in reach.items()})
+            result[join.where] = before + (join.picture - before) * mask[..., None]
+            for i in look_at:
+                found[i] = trace(photo, draft, result, boxes[i], relit) if check else (0.0, None, None)
+                if check and found[i][0] <= LIMIT:            # passed on this step's own idea of the light: look again without it
+                    found[i] = max(found[i], trace(photo, draft, result, boxes[i]), key=lambda f: f[0])
+            moved = []
+            for i in sorted(reach, key=lambda i: -found[i][0]):
+                if found[i][0] <= LIMIT or i in settled or any(touch(boxes[i], boxes[j], .05) for j in moved):
+                    continue                                  # one change at a time where boxes touch
+                if reach[i] == 1:                             # first try a wider border
+                    first[i], reach[i] = found[i][0], join.WIDE
+                elif regs[i].get('may_go'):                   # then let it go
+                    del reach[i]
+                    recs[i] = {**regs[i], 'pasted': 0.0, 'trace': round(min(first[i], found[i][0]), 1), 'released': True}
+                else:                                         # or keep the better border and say so
+                    settled.add(i)
+                    if first[i] > found[i][0]:
+                        continue
+                    reach[i] = 1
+                moved.append(i)
+            if not moved:
+                break
+            look_at = [i for i in reach if any(touch(boxes[i], boxes[j], .1) for j in moved)]
+        for i in reach:
+            strength, at, kind = found[i]
+            x0, y0, x1, y1 = join.boxes[group.index(i)]
+            recs[i] = {**regs[i], 'pasted': round(float(mask[max(0, y0):y1, max(0, x0):x1].mean()), 2),
+                       'trace': round(strength, 1) if check else None,
+                       **({'trace_at': at, 'trace_kind': kind, 'flag': f'KEEP_SHOWS {strength:.1f}'} if strength > LIMIT else {})}
+    for i, (box, widened) in enumerate(sized):
+        if widened:
+            recs[i]['widened_to'] = [round(v, 4) for v in box]
+    return result, recs
+
+
+def apply(o, e, regs, check=True):
     """o, e: sRGB 0..1 arrays of the same size. Returns (result, per-region records).
     v1.6.0: each region is computed in a window around its box (padded wider than every filter it uses), not on the
     whole frame - the same result, many times faster with many boxes (39 signs: about 14 s -> about 1 s)."""
     lo, le = lin_to_lab(to_linear(o)), lin_to_lab(to_linear(e))
-    res = le.copy(); recs = []
+    res, records = put_back(lo, le, [r for r in regs if r['mode'] == 'content'], check)
+    records, recs = iter(records), []
     H, W = o.shape[:2]
     s = min(H, W)
     k = max(4, s // 15)
     r_wide = max(2, int(s * 0.02))
     pad = int(2 * k + 3 * r_wide + 40)
     for r in regs:
+        if r['mode'] == 'content':
+            recs.append(next(records))
+            continue
         box, widened = _widen(r['box'], H, W)
         bx0, by0 = int(box[0] * W), int(box[1] * H)
         bx1, by1 = int(np.ceil(box[2] * W)), int(np.ceil(box[3] * H))
@@ -119,8 +196,6 @@ def apply(o, e, regs):
             m = mask_for(lo_w[..., 0], None, wide, s, pixels)
             tgt = le_w.copy()
             tgt[..., 1:] = lo_w[..., 1:]                                  # the original's colour
-            if r['mode'] == 'content':   # the original's content plus only the edit's large-scale light and colour
-                tgt = lo_w + np.stack([blur(le_w[..., c] - lo_w[..., c], k) for c in range(3)], -1)
             cand = res_w * (1 - m[..., None]) + tgt * m[..., None]
             seam = seam_step(cand, lo_w, m)
             if best is None or seam < best[0]:
@@ -147,9 +222,9 @@ def main():
     if not regs:
         save_png(e, out_p); recs = []
     else:
-        res, recs = apply(o, e, regs); save_png(res, out_p)
+        res, recs = apply(o, e, regs, '--no-check' not in sys.argv); save_png(res, out_p)
     flags = [r['flag'] for r in recs if 'flag' in r]
-    rec = {'tool': 'keep_regions.py v1.6.7', 'source_sha256': sha256(src), 'regions': recs, 'flags': flags,
+    rec = {'tool': 'keep_regions.py v1.6.8', 'source_sha256': sha256(src), 'regions': recs, 'flags': flags,
            'verdict': ('KEPT' if recs else 'NO_REGIONS') + (' | FLAGS: ' + '; '.join(flags) if flags else '')}
     t = json.dumps(rec, ensure_ascii=False, indent=1)
     if rec_p: Path(rec_p).write_text(t, encoding='utf-8')

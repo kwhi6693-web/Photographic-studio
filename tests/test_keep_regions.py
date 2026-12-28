@@ -3,6 +3,8 @@ import json
 import numpy as np
 from conftest import ROOT, run_tool, load
 from ps_common import srgb_to_lab, blur
+from seamless import LIMIT
+from test_v167 import save_untagged, standard_srgb
 
 REAL = ROOT / 'tests' / 'fixtures' / 'real'
 RG = ROOT / 'tests' / 'fixtures' / 'real_g'
@@ -63,14 +65,16 @@ def test_content_mode_removes_what_g_repainted_and_keeps_the_scene_tone(tmp_path
     assert err_after < 0.5 * err_before
     warm = region(k, inner)[..., 2].mean() - region(o, inner)[..., 2].mean()
     assert warm > 1.5   # the scene's warmth still reaches the panel (v1.4.0: G's colour is pre-scaled to 1.40x, was > 2)
-    assert rec['regions'][0]['seam_dE'] <= 3.0 and not rec['flags'], rec
+    assert rec['regions'][0]['trace'] <= LIMIT and not rec['flags'], rec   # v1.6.8: was seam_dE <= 3
 
 
 def test_no_regions_changes_nothing(tmp_path):
     src = REAL / '03_canal.jpg'
     rj = tmp_path / 'r.json'; rj.write_text('{"keep": []}')
     out = tmp_path / 'o.png'; run_tool('keep_regions.py', src, src, out, rj)
-    assert np.abs(load(out) - load(src)).max() <= 1 / 255
+    # v1.6.8: this photo is Display P3, so "nothing changed" means equal to the photo converted to sRGB
+    converted = save_untagged(standard_srgb(src), tmp_path / 'converted.png')
+    assert np.abs(load(out) - load(converted)).max() <= 1 / 255
 
 
 def test_finish_applies_keep_before_the_checks(tmp_path):

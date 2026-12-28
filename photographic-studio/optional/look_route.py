@@ -1,32 +1,61 @@
 #!/usr/bin/env python3
-"""Photographic Studio v1.6.7 - look route: every output pixel is the ORIGINAL's, re-toned with G's light and colour
+"""Photographic Studio v1.6.8 - look route: every output pixel is the ORIGINAL's, re-toned with G's light and colour
 (look_transfer.py), then the brief's crop and highlight trim. Nothing G drew reaches the photo.
 Used by pipeline.py --g-direct, never by hand:
   * straight after either G draw when the original is very dark (median L* < 15 and more than 60 % of the frame below
     L* 20 - the same test as quick_n.py's underexposed branch) or the keep boxes cover more than 40 % of the frame
     (an exhibit that fills the picture: G direct would paste most of it back anyway);
-  * when G direct fails for good (draw 2, or any other hard failure), before quick N.
+  * when G direct fails for good (draw 2, or any other hard failure), before quick N;
+  * v1.6.8: when the G direct photo would have been far too dark (g_first.too_dark), or when lettering or people put back
+    into it would show as pasted (g_first.restore.shows): here nothing is pasted.
+Keep boxes: every pixel here is the original's, so a box needs no protection of its own and changes nothing, except around
+lettering (is_sign), which look_finish.py keeps from getting darker. After a lift every box is measured (keep_edges): a
+sign box whose edge can be seen (seamless.LIMIT) is let go, and a photo with a visible patch is not delivered.
 2026-11-26 regression (photos 02 glass sunflower, 03 lantern eaves; both G draws rejected): this route beat the quick N
 that was delivered on both; the sentinels on its output read 1.02-1.17 (G direct drafts 1.59-1.66 texture, 2.40-4.04
 dark detail). With two G drafts it uses the one whose own texture sentinel is lower.
-Dark floor: look_transfer may deepen a hazy backlit frame a lot (03: median L* 7.2 -> 3.1, the lattice sank into
-black). The result's median L* is kept at no less than DARK_FLOOR of the original's by blending L* back towards the
-look result's own (deepened) value only as far as needed; colour stays G's.
+Dark floor (look_finish.py since v1.6.8): look_transfer may deepen a hazy backlit frame a lot (03: median L* 7.2 -> 3.1,
+the lattice sank into black). The result's median L* is kept at no less than 55 % of the original's, without greying it.
 v1.6.6: night scenes and very dark originals use night transfer; crops must meet the quick N limits.
-Pure numpy + Pillow apart from look_transfer.py itself (OpenCV or the cvlite stand-in). About 5-12 s.
+Own colour (seamless.hold, as on the main route): the very last step of every photo that leaves here, lifted or not
+(2026-12-27: without a lift a golden mat came out pink). It comes after the redraw checks: a sky G turned from day to
+sunset must be turned down, not coloured back.
+Pure numpy + Pillow apart from look_transfer.py itself (OpenCV or the cvlite stand-in). About 10-20 s.
 """
+import re
 import tempfile
 from pathlib import Path
 import numpy as np
 
-from ps_common import load_rgb, save_png, srgb_to_lab, lin_to_lab, lab_to_lin, to_linear, to_srgb
+from keep_regions import regions_of
+from look_finish import finish
+from ps_common import lab_to_lin, load_rgb, save_png, srgb_to_lab, to_srgb
 from pipeline import reframe_args, tool
 from quick_n import MIN_AREA, MIN_LONG_SIDE
-from redraw_checks import check_candidate
+from redraw_checks import EDGE_STOP, check_candidate, keep_edges
+from seamless import LIMIT, hold
 
 DARK_MEDIAN, DARK_L, DARK_SHARE = 15.0, 20.0, 0.60
 KEEP_AREA_MAX = 0.40
-DARK_FLOOR = 0.55
+SIGN = re.compile('[匾額额碑籤签]|[联聯](?![合排系接])|牌(?![坊楼樓])|(?<!十)字|[标標][识識志誌牌语語]|印章|[贴貼][纸紙]|海[报報]|[横橫]幅|幌子|店招|[门門][头頭]|菜[单單]|[价價][格目]|[中英外日韩韓]文|文案|'
+                  '[图圖圆圓商][标標]|'
+                  r'\b(signs?|signage|signboards?|text|letter(s|ing)?|plaques?|captions?|labels?|logos?|inscriptions?|'
+                  r'couplets?|banners?|posters?|menus?|prices?)\b', re.I)
+
+
+PERSON = re.compile(r'人(?!造|工|字)|[脸臉]|[游遊]客|[孩童]|僧|和尚|'
+                    r'\b(persons?|people|faces?|man|men|wom[ae]n|child(ren)?|kids?|visitors?|tourists?|monks?|portraits?)\b', re.I)
+
+
+def is_sign(what):
+    """Does the brief's own description of a keep box name a sign or lettering?"""
+    return bool(SIGN.search(what or ''))
+
+
+def must_stay(what, genre=None):
+    """v1.6.8: may the photo's own pixels never be given up here? Lettering and people come out wrong when G draws them, and
+    in a museum the exhibit is the point. Anything else (a twig, fruit) may stay as G drew it when putting it back shows."""
+    return genre == 'museum' or is_sign(what) or bool(PERSON.search(what or ''))
 
 
 def keep_area(regions, shape=(200, 200)):
@@ -48,27 +77,6 @@ def triggers(source, regions):
     return {'median_L': round(median, 1), 'dark_share': round(share, 2), 'keep_area': round(area, 2),
             'very_dark': dark, 'large_keep': area > KEEP_AREA_MAX,
             'straight_to_look': dark or area > KEEP_AREA_MAX}
-
-
-def dark_floor(original, result):
-    """Lift L* back towards the original only as far as needed to keep the median >= DARK_FLOOR x original's."""
-    lab_o, lab_r = lin_to_lab(to_linear(original)), lin_to_lab(to_linear(result))
-    med_o, med_r = float(np.median(lab_o[..., 0])), float(np.median(lab_r[..., 0]))
-    floor = DARK_FLOOR * med_o
-    info = {'median_original': round(med_o, 1), 'median_look': round(med_r, 1), 'floor': round(floor, 1), 'blend': 0.0}
-    if med_r >= floor:
-        return result, info
-    lo, hi = 0.0, 1.0
-    for _ in range(20):
-        a = (lo + hi) / 2
-        if np.median(lab_r[..., 0] + a * (lab_o[..., 0] - lab_r[..., 0])) < floor:
-            lo = a
-        else:
-            hi = a
-    lab = lab_r.copy()
-    lab[..., 0] = lab_r[..., 0] + hi * (lab_o[..., 0] - lab_r[..., 0])
-    info.update(blend=round(hi, 3), median_after=round(float(np.median(lab[..., 0])), 1))
-    return np.clip(to_srgb(lab_to_lin(lab)), 0, 1), info
 
 
 def pick(source, drafts):
@@ -120,9 +128,32 @@ def run(source, drafts, params, output, reason, genre=None):
             return steps
         steps['night_mode'] = {'on': bool(night_args), 'why': why}
         original = load_rgb(source)
-        floored, steps['dark_floor'] = dark_floor(original, load_rgb(looked))
-        current, source_grid = folder / 'floored.png', folder / 'source.png'
-        save_png(floored, current)
+        regions = regions_of(params)
+        # boxes over most of the frame are the subject itself (an exhibit), not lettering to hold at its brightness
+        signs = [] if keep_area(regions) > KEEP_AREA_MAX else [region for region in regions if is_sign(region['what'])]
+        draft, look = load_rgb(chosen), load_rgb(looked)
+        finished, steps['dark_floor'] = finish(original, draft, look, [region['box'] for region in signs])
+        if steps['dark_floor']['lifted'] and regions:          # without a lift the boxes play no part
+            patch = []
+            if any((edge['step'] or 0) > LIMIT for edge in keep_edges(original, finished, signs)):
+                # a step can be seen at the edge of a sign box: is it the box, or G's light running through the place?
+                plain, report = finish(original, draft, look)
+                held = keep_edges(original, finished, signs, plain)
+                patch = [sign for sign, edge in zip(signs, held) if (edge['step'] or 0) > LIMIT]
+                if patch:
+                    kept = [sign['box'] for sign in signs if sign not in patch]
+                    finished, steps['dark_floor'] = finish(original, draft, look, kept) if kept else (plain, report)
+            edges = keep_edges(original, finished, regions)
+            worst = max(edges, key=lambda edge: edge['step'] or 0)
+            steps['keep_edges'] = {'worst': worst['step'], 'worst_what': worst['what'], 'limit': EDGE_STOP,
+                                   'signs': [region['what'] for region in signs],
+                                   'released': [region['what'] for region in patch], 'boxes': edges}
+            if (worst['step'] or 0) > EDGE_STOP:
+                steps['keep_failure'] = f"keep box stands out: {worst['what']} {worst['step']}"
+                steps['verdict'] = 'FAILED: ' + steps['keep_failure']
+                return steps
+        current, source_grid = folder / 'finished.png', folder / 'source.png'
+        save_png(finished, current)
         save_png(original, source_grid)
         geometry = reframe_args(params.get('reframe') or {})
         if geometry:
@@ -151,13 +182,15 @@ def run(source, drafts, params, output, reason, genre=None):
         steps['n_trim'] = {'verdict': trim.get('verdict')}
         if str(trim.get('verdict', '')).startswith('PASS') and trimmed.exists():
             current = trimmed
-        protected = load_rgb(current)
-        steps['redraw_checks'], failure = check_candidate(load_rgb(source_grid), protected, genre)
+        protected, photo = load_rgb(current), load_rgb(source_grid)
+        steps['redraw_checks'], failure = check_candidate(photo, protected, genre)
         if failure:
             steps['objective_failure'] = failure
             steps['verdict'] = 'FAILED: ' + failure
             return steps
-        save_png(protected, output)
+        held, area = hold(srgb_to_lab(photo), srgb_to_lab(protected))
+        steps['own_colour'] = {'changed_area': round(area, 4)}
+        save_png(np.clip(to_srgb(lab_to_lin(held)), 0, 1) if area else protected, output)
     steps['verdict'] = 'DELIVER_LOOK'
     return steps
 

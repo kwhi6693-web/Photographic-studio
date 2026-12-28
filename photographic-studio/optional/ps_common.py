@@ -1,4 +1,4 @@
-"""Photographic Studio v1.6.7 - shared colour and filter helpers. numpy + Pillow; OpenCV is used for speed when present
+"""Photographic Studio v1.6.8 - shared colour and filter helpers. numpy + Pillow; OpenCV is used for speed when present
 (v1.2.4: same results, the box filter falls back to numpy without it), so the measuring and grading tools still run
 on any agent that has Python."""
 import hashlib
@@ -232,9 +232,27 @@ def sha256(p):
     return hashlib.sha256(Path(p).read_bytes()).hexdigest()
 
 
+def as_srgb(im):
+    """v1.6.8: upright RGB image in sRGB. A tagged photo that is not sRGB (Display P3 on iPhone) is converted; no tag or
+    an sRGB tag skips the conversion, so those pixels do not change. A tag that cannot be opened, or a Pillow without
+    the colour module, reads the photo the way v1.6.7 did."""
+    icc = im.info.get('icc_profile')
+    im = ImageOps.exif_transpose(im).convert('RGB')
+    if icc:
+        try:
+            import io
+            from PIL import ImageCms
+            profile = ImageCms.ImageCmsProfile(io.BytesIO(icc))
+            if 'srgb' not in ImageCms.getProfileDescription(profile).lower():
+                im = ImageCms.profileToProfile(im, profile, ImageCms.createProfile('sRGB'), outputMode='RGB')
+        except Exception:
+            pass
+    return im
+
+
 def load_rgb(p):
-    """sRGB float array 0..1, EXIF orientation applied, alpha dropped."""
-    im = ImageOps.exif_transpose(Image.open(p)).convert('RGB')
+    """sRGB float array 0..1, colour tag and EXIF orientation applied, alpha dropped."""
+    im = as_srgb(Image.open(p))
     return np.asarray(im).astype(np.float32) / 255.0
 
 

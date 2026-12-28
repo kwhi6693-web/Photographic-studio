@@ -1,0 +1,2 @@
+# git archive writes the commit into the packaged copy; the receipt shows it (pipeline.py commit())
+photographic-studio/COMMIT export-subst
