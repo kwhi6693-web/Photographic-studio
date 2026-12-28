@@ -14,9 +14,13 @@ When the floor is needed, in this order, later rules win:
   3 vivid        what is vivid in the photo does not get more vivid (warm sunlit stone is exempt)
   4 dark         in the dark always the photo's own colour
   5 blue sky     one broad gradient of G's sky tone laid on the photo's own sky, skipping rule 1; a clear sky that gets
-                 darker gets bluer, however grey G drew it
+                 darker gets bluer, however grey G drew it, but it does not glow (SKY_LIMIT). Sky reaches into the upper
+                 part of the frame: not a window pane, a stand, water or sunlit tiles (2026-12-28). All of it down to the
+                 horizon is treated alike, fading out towards a sunset; clouds and white walls are left out
   6 lettering    inside the boxes around signs: no sky, and dim lettering is never darker than in the photo. Other keep
                  boxes (twigs, fruit, people) do not come here: held as well, they stood out as bright squares
+  7 no stranger  last, outside the sky and where G drew what is in the photo: a colour outside everything between the
+                 photo's and G's goes back between the two, whichever rule it came from
 When it is not needed, brightness stays as it is and only dark colours that neither the photo nor G has are taken back.
 
 Every weight is a smooth function of the photo's own colour and brightness, not of a region: the first draft marked regions,
@@ -41,7 +45,13 @@ TURN, COLOURED = 4.0, (25, 40)            # rule 2: degrees G may turn the hue o
 PALE_TURN, PALE = 8.0, (5, 10)            # rule 2: the same for a sunlit pale one, such as a grey wall (2026-12-27: 15 degrees were pink)
 DARK = (14, 26)                          # rule 4: L* below / above which the photo's / G's colour is used
 SKY_MIN = 0.45                           # rule 5: the sky keeps at least this share of its luminance
+SKY_TOP, SKY_AREA = 0.25, 0.003          # rule 5: some open sky of at least this share of the frame reaches into its upper quarter
+SKY_EVEN = 2.0                           # rule 5: a sky changes less than this (L*) over 22 px, a cloud more
+SKY_FADE = (-12, 30)                     # rule 5: the range of b* over which the sky's treatment ends towards a warm horizon
+WARM = (6, 16)                           # rule 5: b* from which something is too warm to be sky
 SKY_DEPTH, SKY_VIVID = 0.80, 0.50        # rule 5: how much of a clear sky's natural deepening it gets, and up to which saturation
+SKY_LIMIT = 0.66                         # rule 5: a sky G drew more vivid than this, and than the photo's, is held here
+FOREIGN = (3, 7)                         # rule 7: distance (a*b*) from the colours of the photo and G where a colour goes back
 SINK = 0.10                              # rule 6: bright lettering may get this much darker than in the photo, dim lettering not at all
 LUMA = np.array([0.2126729, 0.7151522, 0.072175], np.float32)
 
@@ -88,22 +98,100 @@ def smooth_ab(lab):
     return np.stack([blur(lab[..., 1], 3), blur(lab[..., 2], 3)], -1)
 
 
-def clean_dark(photo, draft, look, L0, L):
-    """floor not needed: in the dark, a colour outside everything between the photo's and G's goes back between the two.
-    Returns the new picture, where it changed, and the share that changed clearly."""
-    lab = lin_to_lab(look)
+def outside(photo, draft, lab, L0, L):
+    """how far the colour of lab is from everything between the photo's and G's at the same brightness: what to add"""
     a = smooth_ab(lin_to_lab(np.clip(at_brightness(photo, L0, L), 0, 1)))
     b = smooth_ab(lin_to_lab(np.clip(at_brightness(draft, lin_to_lab(draft)[..., 0], L), 0, 1)))
     d, p = b - a, smooth_ab(lab)
     k = np.clip(((p - a) * d).sum(-1) / np.maximum((d * d).sum(-1), 1e-6), 0, 1)[..., None]
-    miss = a + k * d - p
+    return a + k * d - p
+
+
+def clean_dark(photo, draft, look, L0, L):
+    """floor not needed: in the dark, a colour outside everything between the photo's and G's goes back between the two.
+    Returns the new picture, where it changed, and the share that changed clearly."""
+    lab = lin_to_lab(look)
+    miss = outside(photo, draft, lab, L0, L)
     weight = (1 - ramp(blur(L0, 1.5), *DARK)) * ramp(np.linalg.norm(miss, axis=-1), 1.5, 4)
     lab[..., 1:] += miss * weight[..., None]
     return np.clip(to_srgb(np.clip(lab_to_lin(lab), 0, 1)), 0, 1), weight > 0, round(float((weight > 0.3).mean()), 3)
 
 
+def real_sky(open_sky, reach):
+    """Of the open bright blue places, those that are sky: one piece reaches into the upper quarter of the frame, the others
+    begin above the lowest place that piece comes to. Not sky: a window pane, a display stand, water below the horizon.
+    (2026-12-28: a study window came out bright blue, a museum stand turned gold green.) Returns the places and the horizon row."""
+    h, w = open_sky.shape
+    f = max(1, reach // 3)
+    rows, columns = np.arange(h // f) * f + f // 2, np.arange(w // f) * f + f // 2
+    small = f32(open_sky[np.ix_(rows, columns)])
+    joined = cv2.dilate(small, np.ones((7, 7), np.uint8))                      # twigs do not part the sky
+    count, labels, stats, _ = cv2.connectedComponentsWithStats(np.uint8(joined > 0))
+    size = np.bincount(labels.ravel(), small.ravel(), count) / small.size
+    top, bottom = stats[:, 1] + 3, stats[:, 1] + stats[:, 3] - 3
+    anchors = [i for i in range(1, count) if size[i] >= SKY_AREA and top[i] < SKY_TOP * len(rows)]
+    if not anchors:
+        return None, 0
+    horizon = max(bottom[i] for i in anchors)
+    kept = np.isin(labels, [i for i in range(1, count) if top[i] < horizon])
+    return open_sky * f32(cv2.resize(f32(kept), (w, h), interpolation=cv2.INTER_NEAREST)), min(h, int(horizon + 1) * f)
+
+
+def one_sky(lab, open_sky, allowed, reach):
+    """The whole even surface the open sky belongs to, down to the horizon: one sky, one treatment. Judged pixel by pixel a
+    sky that fades to white was half deepened, and the border looked like a cloud (2026-12-28). It ends at real edges, clouds
+    included. Towards a warm horizon it fades out over a wide stretch, so that a sunset keeps its glow. Returns how far each
+    pixel is treated as sky, where the sky is, how little a pixel is a cloud or a wall in front of it, and the last row."""
+    h, w = open_sky.shape
+    f = max(1, reach // 3)
+    rows, columns = np.arange(h // f) * f + f // 2, np.arange(w // f) * f + f // 2
+    small = lambda x: f32(x[np.ix_(rows, columns)])
+    large = lambda x: np.asarray(Image.fromarray(f32(x)).resize((w, h), Image.BILINEAR))
+    bright = f32(allowed * ramp(lab[..., 0], 56, 64))
+    n = np.maximum(blur(bright, reach / 2), 1e-3)
+    mean = [small(blur(lab[..., c] * bright, reach / 2) / n) for c in range(3)]        # leaves and twigs left out
+    step = max(1, round(reach / f))
+    p = np.pad(mean[0], step, mode='edge')
+    slope = np.maximum(np.abs(p[step:-step, 2 * step:] - p[step:-step, :-2 * step]), np.abs(p[2 * step:, step:-step] - p[:-2 * step, step:-step]))
+    count, labels, _, _ = cv2.connectedComponentsWithStats(np.uint8((small(n) > 0.35) & (slope < SKY_EVEN)))
+    seeds = small(open_sky)
+    share = np.bincount(labels.ravel(), seeds.ravel(), count) / np.maximum(np.bincount(labels.ravel(), None, count), 1)
+    wide = np.ones((6 * step + 1, 6 * step + 1), np.uint8)                              # gaps up to about 75 px
+    kept = f32((labels > 0) & (share > 0.15)[labels])
+    others = f32((labels > 0) & (kept < 1) & (np.bincount(labels.ravel(), None, count) >= wide.size)[labels])
+    kept = np.maximum(kept, seeds * (1 - others))
+
+    def carried(x, radius, of=kept):
+        """x of the sky next to a place; where there is none, of the sky farther off"""
+        a, b = wide_blur(of, radius), wide_blur(of, 5 * radius)
+        return (wide_blur(f32(x * of), radius) + 0.02 * wide_blur(f32(x * of), 5 * radius)) / np.maximum(a + 0.02 * b, 1e-5)
+    colour = [large(carried(m, 3 * reach / f)) for m in mean]
+    fade = 1 - ramp(large(carried(mean[2], 10 * reach / f)), *SKY_FADE)
+    by, far = (np.clip(large(wide_blur(kept, r * reach / f)) * 12, 0, 1) for r in (3, 14))
+    # a cloud is brighter and whiter than the sky around it; so is the rim that phones sharpen next to leaves and roofs
+    size = 2 * max(2, round(reach / 2)) + 1
+    dark = cv2.dilate(f32(lab[..., 0] < colour[0] - 25), np.ones((size, size), np.uint8))
+    L_, b_ = (large(carried(mean[c], 6 * reach / f)) for c in (0, 2))
+    white = np.minimum((lab[..., 2] - b_) / np.maximum(-b_, 6), (lab[..., 0] - L_) / np.maximum(96 - L_, 6))
+    cloud = np.clip(blur(f32(white), 1) * 1.15 - 0.15, 0, 1) * np.clip(1 - blur(dark, 2), 0, 1) * (b_ < -4) * by
+    # what is next to the sky and has its colour belongs to it, up to the leaf's edge; so do the gaps inside a tree
+    away = lab - np.stack(colour, -1)
+    away = np.sqrt(np.where(away[..., 0] < 0, away[..., 0], away[..., 0] / 2) ** 2 + away[..., 1] ** 2 + away[..., 2] ** 2)
+    like = 1 - ramp(blur(f32(away), 0.7), 6, 22)
+    body = f32(small(bright) > 0.5)
+    gaps = large(cv2.dilate(np.clip(body - cv2.dilate(cv2.erode(body, wide), wide), 0, 1), np.ones((3, 3), np.uint8)))
+    # another even thing next to the sky (a white wall): its edge goes with what it looks more like
+    wall = [large(carried(m, 1.5 * reach / f, others)) for m in mean]
+    to_sky, to_wall = (blur(f32(np.linalg.norm(lab - np.stack(c, -1), axis=-1)), 0.7) for c in (colour, wall))
+    a_wall = np.clip(large(wide_blur(others, 1.5 * reach / f)) * 20, 0, 1) * (1 - ramp((to_wall - to_sky) / (to_wall + to_sky + 2), -0.4, 0.2))
+    place = large(kept) * bright
+    whole = np.maximum(place, np.maximum(by, far * gaps) * like)
+    down = np.nonzero(kept.mean(1) > 0.002)[0]
+    return f32(whole * fade), place * f32(fade > 0.5), f32((1 - cloud) * (1 - a_wall)), min(h, (int(down[-1]) + 1) * f) if len(down) else 0
+
+
 def find_sky(lab, text):
-    """how much each pixel is blue sky, by colour; the pale rim that phones sharpen along leaves goes with the sky"""
+    """how much each pixel is blue sky; the pale rim that phones sharpen along leaves goes with the sky"""
     L, b = lab[..., 0], lab[..., 2]
     h, w = L.shape
     reach = max(11, round(min(h, w) / 105))                                  # JPEG's colour blocks are 16 px at any size
@@ -113,18 +201,28 @@ def find_sky(lab, text):
     around = wide_blur(wide_blur(b * pale, reach) / np.maximum(wide_blur(pale, reach), 0.02), reach * 0.5)
     L_, b_ = blur(L, 1) * (1 - gap) + L * gap, blur(b, 1) * (1 - gap) + around * gap
     start = 7 - 8 * ramp(L_, 66, 86)                                          # a pale horizon counts, a bluish wall does not
+    # sunlit tiles or a gold rim beside the sky are not sky, however bright; their outermost 2 px go with the sky, or they
+    # would be left as a pale line
+    n = 2 * max(1, round(2 * min(h, w) / 1152)) + 1
+    own = 1 - blur(cv2.erode(f32(ramp(blur(b, 1), *WARM)), np.ones((n, n), np.uint8)), 0.7)
     # a turquoise sign is not sky, and neither is anything inside a content box: neither may feed the sky's gradient
-    blue = f32(ramp(-b_ - start, 0, 9) * ramp(L_, 50, 70) * ramp(blur(lab[..., 1], 1), -20, -13) * (1 - text))
-    if float((blue > 0.8).mean()) <= 0.003:
-        return None
+    allowed = ramp(blur(lab[..., 1], 1), -20, -13) * own * (1 - text)
+    blue = f32(ramp(-b_ - start, 0, 9) * ramp(L_, 50, 70) * allowed)
     k = max(1, round(min(h, w) / 290))
     near = blur(cv2.dilate(blue, np.ones((2 * k + 1, 2 * k + 1), np.uint8)), 1)
     wide = np.clip(blur(f32(blur(f32((L > 60) & (blue < 0.4)), k * 0.8) > 0.97), k) * 5, 0, 1)      # a white wall is no rim
-    sky = np.clip(np.maximum(blue, near * ramp(L, 34, 56) * ramp(-b, -5, 0) * (1 - wide)), 0, 1) * (1 - text)
+    sky = np.clip(np.maximum(blue, near * ramp(L, 34, 56) * ramp(-b, -5, 0) * (1 - wide)), 0, 1) * own * (1 - text)
     # a shaded white wall is as blue as a pale horizon: only what lies near open sky is sky
-    open_sky = f32(((blue > 0.8) | ((blue > 0.3) & (b_ < -16))) & (gap < 0.3))         # pale and bright, or deep blue
-    beside = np.clip(wide_blur(open_sky, reach * 7) * 60, 0, 1)
-    return {'sky': f32(sky * beside), 'blue': blue, 'open': open_sky, 'beside': beside, 'reach': reach}
+    open_sky, horizon = real_sky(f32(((blue > 0.8) | ((blue > 0.3) & (b_ < -16))) & (gap < 0.3)), reach)   # pale and bright, or deep blue
+    if open_sky is None:
+        return None
+    whole, place, clear_of, end = one_sky(lab, open_sky, ramp(blur(lab[..., 1], 1), -20, -13) * (1 - text), reach)
+    above = 1 - ramp(np.arange(h, dtype=np.float32), max(horizon, end) + reach, max(horizon, end) + 3 * reach)[:, None]
+    blue = blue * f32(above > 0.5)
+    open_sky = np.maximum(open_sky, f32(place > 0.5))
+    beside = np.clip(wide_blur(open_sky, reach * 7) * 60, 0, 1) * above
+    sky = np.maximum(sky * beside, whole * above * (1 - text)) * clear_of
+    return {'sky': f32(sky), 'blue': blue, 'open': open_sky, 'beside': beside, 'reach': reach}
 
 
 def deepen(clear, gain):
@@ -134,6 +232,11 @@ def deepen(clear, gain):
     as far as SKY_DEPTH asks, but not beyond SKY_VIVID or the photo's own saturation, whichever is higher. A sky that is
     nearly white in the photo is not made blue."""
     tone = np.clip(clear * gain, 1e-4, None)
+    grey, limit = (tone @ LUMA)[..., None], np.maximum(SKY_LIMIT, saturation(clear))
+    keep = np.ones(tone.shape[:2], np.float32)
+    for _ in range(4):                                    # towards grey until the saturation fits
+        keep *= np.clip(limit / np.maximum(saturation(grey + (tone - grey) * keep[..., None]), 1e-3), 0, 1)
+    tone = grey + (tone - grey) * keep[..., None]
     before, after = np.clip(clear @ LUMA, 1e-3, 0.98), np.clip(tone @ LUMA, 1e-3, 0.98)
     power = np.clip(np.log(after) / np.log(before), 1, 4)[..., None]
     deep = np.clip(clear, 1e-4, 1) ** power
@@ -246,9 +349,11 @@ def finish(original, draft, looked, boxes=()):
     coloured = ramp(tint, *COLOURED)
     wall = ramp(wide_blur(warm, min(h, w) / 50), 0.45, 0.75)         # a lit surface, not the reflection of a lamp on a vase
     back = f32((beyond(TURN) * coloured + beyond(PALE_TURN) * ramp(tint, *PALE) * (1 - coloured) * wall) * warm)
-    kept = la.copy()
-    kept[..., 1] = la[..., 1] * np.cos(back) + la[..., 2] * np.sin(back)
-    kept[..., 2] = la[..., 2] * np.cos(back) - la[..., 1] * np.sin(back)
+    # from the unclipped colour: a copy clipped at white is duller, and its border showed as a hard yellow spot
+    full = lin_to_lab(theirs)
+    kept = full.copy()
+    kept[..., 1] = full[..., 1] * np.cos(back) + full[..., 2] * np.sin(back)
+    kept[..., 2] = full[..., 2] * np.cos(back) - full[..., 1] * np.sin(back)
     theirs = np.where((np.abs(back) > 1e-4)[..., None], np.maximum(lab_to_lin(kept), 0), theirs)
     # 4: comes after rule 2, so it wins
     use = use * ramp(blur(L0, 1.5), *DARK)
@@ -264,6 +369,17 @@ def finish(original, draft, looked, boxes=()):
     # 5
     if found:
         out = out * (1 - sky[..., None]) + lay_sky(photo, look, L0, L1, share, found) * sky[..., None]
+
+    if aligned is not None:
+        # 7: whatever the rules above did, no colour that neither the photo nor G has (2026-12-28: green tiles, a green rim
+        # on gold). Only where G drew what is in the photo, or its leaf would colour a flower. Not the sky, that is deepened
+        # on purpose
+        full = lin_to_lab(np.maximum(out, 0))
+        miss = outside(photo, to_linear(aligned), full, L0, full[..., 0])
+        weight = ramp(np.linalg.norm(miss, axis=-1), *FOREIGN) * agree * (1 - sky) * ramp(L, 6, 14)
+        report['foreign_colour_fixed'] = round(float((weight > 0.3).mean()), 3)
+        full[..., 1:] += miss * weight[..., None]
+        out = np.where((weight > 0)[..., None], np.maximum(lab_to_lin(full), 0), out)
 
     # dark twigs against the sky: no colour specks
     lab = lin_to_lab(np.clip(out, 0, 1))

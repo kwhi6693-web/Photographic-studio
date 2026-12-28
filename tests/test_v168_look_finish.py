@@ -36,6 +36,18 @@ def darker(source, draft, target):
     return target
 
 
+def amber(source, draft, target):
+    """The same with dark amber light on everything sunlit, as in the drafts of the flower arrangement (2026-12-27)."""
+    lab = srgb_to_lab(load_rgb(draft))
+    L = lab[..., 0]
+    k = min(1, .38 * np.median(srgb_to_lab(load_rgb(source))[..., 0]) / np.median(L))
+    light = look_finish.ramp(L, 55, 95)
+    lit = look_finish.ramp(blur(L, 2), 35, 70) * (1 - look_finish.ramp(-lab[..., 2], 2, 10))
+    crushed = np.stack([L * (k + (.72 - k) * light), lab[..., 1] * .8 + 5 * lit, lab[..., 2] * .8 + 12 * lit], -1)
+    save_png(np.clip(to_srgb(np.clip(lab_to_lin(crushed), 0, 1)), 0, 1), target)
+    return target
+
+
 def new_borders(photo, result):
     """How fast the change (result - photo) varies over 10 px where the photo itself is smooth: 99.5th percentile, Lab."""
     a, b, r = srgb_to_lab(photo), srgb_to_lab(result), 10
@@ -408,3 +420,209 @@ def test_gold_next_to_blue_gets_no_green_edge(monkeypatch, tmp_path):
     changed = np.abs(kept - free).max(-1) > 8 / 255
     assert report['lifted'] and changed.sum() > 300
     assert (away(kept) > away(free) + 3)[changed].mean() < .01
+
+
+# 2026-12-28: 31 photos with four kinds of drafts were searched for colours, spots and edges that neither the photo nor the
+# draft has. Everything found came from this step taking something else for the sky, or treating the sky unevenly.
+def photo_of(name):
+    folder = ROOT / 'tests' / 'fixtures'
+    if (folder / 'real_g' / name).is_dir():
+        return real_g(name)[:2]
+    source = next((folder / 'real').glob(name + '.*'))
+    return source, source
+
+
+def sky_of(name):
+    lab = srgb_to_lab(load_rgb(photo_of(name)[0]))
+    return lab, look_finish.find_sky(lab, np.zeros(lab.shape[:2], np.float32))
+
+
+def even_colour(x, r=1.5):
+    lab = srgb_to_lab(x)
+    return np.stack([blur(lab[..., c], r) for c in range(3)], -1)
+
+
+def largest(mask):
+    """pixels of the largest connected spot"""
+    mask = cv2.dilate(cv2.erode(np.uint8(mask), np.ones((3, 3), np.uint8)), np.ones((3, 3), np.uint8))
+    count, _, stats, _ = cv2.connectedComponentsWithStats(mask)
+    return int(stats[1:, 4].max()) if count > 1 else 0
+
+
+@pytest.fixture(scope='module', params=['b1_05-dark', 'b1_03-dark', 'b2_05-real', 'b2_07-amber', 'b2_10-dark', 'b2_10-amber',
+                                        '01_building-dark', '04_willow_lake-amber'])
+def searched(request, tmp_path_factory):
+    name, kind = request.param.split('-')
+    folder = tmp_path_factory.mktemp(name)
+    source, draft = photo_of(name)
+    if kind != 'real':
+        draft = {'dark': darker, 'amber': amber}[kind](source, draft, folder / 'draft.png')
+    looked = folder / 'look.png'
+    night = ['--night'] if look_route.triggers(source, [])['very_dark'] else []
+    subprocess.run([sys.executable, '-B', str(TOOLS / 'look_transfer.py'), str(source), str(draft), str(looked),
+                    str(folder / 'look.json'), *night], check=True, capture_output=True)
+    photo, given = load_rgb(source), load_rgb(draft)
+    result, report = look_finish.finish(photo, given, load_rgb(looked))
+    assert report['lifted'] and report['registered']
+    h, w = photo.shape[:2]
+    return request.param, photo, cv2.resize(np.float32(given), (w, h), interpolation=cv2.INTER_LINEAR), result
+
+
+def test_no_colour_that_neither_the_photo_nor_the_draft_has(searched):
+    """Tiles beside the sky came out green, and so did the gold foot of a vase."""
+    case, photo, draft, result = searched
+    p, d, r = (even_colour(x) for x in (photo, draft, result))
+    at = lambda x: x[..., 1:] * ((r[..., :1] + 16) / (x[..., :1] + 16))                # the same colour at the final's brightness
+    a, b, c = at(p), at(d), r[..., 1:]
+    k = np.clip(((c - a) * (b - a)).sum(-1) / np.maximum(((b - a) ** 2).sum(-1), 1e-6), 0, 1)[..., None]
+    away = np.linalg.norm(a + k * (b - a) - c, axis=-1)                               # from everything between the two
+    found = look_finish.find_sky(srgb_to_lab(photo), np.zeros(photo.shape[:2], np.float32))
+    ground = 1 if found is None else blur(found['sky'], 2) < .02                      # the sky is deepened on purpose
+    assert largest((away > 16) & (r[..., 0] > 25) & ground) < 180, case                # 0-142 now; the tiles had 464 and 1001
+
+
+def test_no_spot_or_edge_on_an_even_surface(searched):
+    """A yellow spot with a hard edge on a pale stand; a dark cloud in a plain sky; an arc across a lake."""
+    case, photo, _, result = searched
+    before, change = even_colour(photo, 2), even_colour(result, 2) - even_colour(photo, 2)
+    window = np.ones((19, 19), np.uint8)
+    span = lambda x: np.max([cv2.dilate(x[..., c], window) - cv2.erode(x[..., c], window) for c in range(3)], 0)
+    assert largest(span(change) - span(before) > 7) < 1500, case                 # the yellow spot was 5400
+
+
+def test_window_panes_a_display_stand_and_a_strip_between_towers_are_not_sky():
+    for name in ('b1_03', 'b2_05', '01_building'):
+        assert sky_of(name)[1] is None, name
+
+
+def test_water_below_the_horizon_is_not_sky():
+    lab, found = sky_of('b1_05')
+    h = lab.shape[0]
+    assert found['sky'][int(.35 * h):int(.45 * h)][lab[int(.35 * h):int(.45 * h), :, 0] > 70].mean() > .9
+    assert found['sky'][int(.75 * h):].max() < .02 and found['blue'][int(.75 * h):].max() < .02
+
+
+def test_sunlit_tiles_keep_no_pale_line_against_the_sky(tmp_path):
+    source, draft, _ = real_g('b2_10')
+    photo, _, result, report = finish_case('b2_10', tmp_path, darker(source, draft, tmp_path / 'dark.png'))
+    assert report['sky']
+    before, after = srgb_to_lab(photo), srgb_to_lab(result)
+
+    def line(lab):
+        values = []
+        for x in range(600, 1140, 4):
+            tiles = np.nonzero(before[330:560, x, 2] > 8)[0]
+            if len(tiles):
+                y, L = 330 + tiles[0], lab[:, x, 0]
+                values.append(L[y - 3:y + 4].max() - max(np.median(L[y - 14:y - 6]), np.median(L[y + 5:y + 12])))
+        return np.percentile(values, 90)
+    assert line(after) <= line(before) + .5
+
+
+def test_a_sky_that_fades_into_a_white_horizon_gets_no_clouds(monkeypatch):
+    """Colour is stored in blocks (JPEG): the fading sky was cut into deep and pale pieces along them."""
+    monkeypatch.setattr(look_finish, 'register', lambda *a: (np.eye(3), 200))
+    h, w = 900, 600
+    photo, look = np.zeros((h, w, 3)), np.zeros((h, w, 3))
+    photo[:], look[:] = (35, -8, 12), (8, -4, 6)
+    down = np.linspace(0, 1, 500)[:, None]
+    noise = np.random.default_rng(3).normal(0, 1.2, (500 // 16 + 1, w // 16 + 1)).repeat(16, 0).repeat(16, 1)[:500, :w]
+    for lab, top, end in ((photo, (76, -4, -24), (90, -1, -2)), (look, (40, -3, -26), (60, -1, -4))):
+        for c in range(3):
+            lab[:500, :, c] = top[c] + (end[c] - top[c]) * down
+    photo[:500, :, 2] += noise
+    result, report = look_finish.finish(picture(photo), picture(look), picture(look))
+    assert report['lifted'] and report['sky']
+    L = np.stack([blur(srgb_to_lab(x)[..., 0], 3) for x in (result, picture(photo))])[:, 20:480, 20:-20]
+    assert np.abs(L[0] - L[0].mean(1, keepdims=True)).max() < 1.5                  # no clouds
+    assert np.diff(L[0].mean(1)[::20]).max() < 5 and np.diff(L[0].mean(1)[::20]).min() > -1        # no edge of a cloud
+
+
+def test_the_sky_does_not_glow(monkeypatch):
+    monkeypatch.setattr(look_finish, 'register', lambda *a: (np.eye(3), 200))
+    part = np.s_[40:180, 60:580]
+    photo, look = sky_scene((78, -4, -24), (30, 6, -48))
+    vivid = lambda x: look_finish.saturation(look_finish.to_linear(x))[part].mean()
+    assert vivid(look) > .85 and vivid(look_finish.finish(photo, look, look)[0]) < look_finish.SKY_LIMIT + .04
+
+
+def test_an_orange_panel_stays_orange(tmp_path):
+    """The last rule: behind the bronze ox the lifted panel came out pinkish grey, which neither the photo nor the draft is."""
+    source, draft, _ = real_g('b2_07')
+    dark = darker(source, draft, tmp_path / 'dark.png')
+    photo, _, result, report = finish_case('b2_07', tmp_path, dark)
+    panel = np.s_[340:395, 412:445]
+    colours = [srgb_to_lab(x)[panel].reshape(-1, 3).mean(0) for x in (photo, result)]
+    angle, strength = zip(*[(np.degrees(np.arctan2(c[2], c[1])), np.hypot(c[1], c[2]) / c[0]) for c in colours])
+    assert report['foreign_colour_fixed'] > 0
+    assert abs(angle[1] - angle[0]) < 10 and strength[1] > .75 * strength[0]
+
+
+def test_what_g_drew_differently_does_not_colour_the_photo(monkeypatch):
+    """The last rule may not carry the colour of G's own leaves to the photo's flowers."""
+    monkeypatch.setattr(look_finish, 'register', lambda *a: (np.eye(3), 200))
+    noise = [np.random.default_rng(seed).normal(0, 9, (400, 600)) for seed in (1, 2)]
+    photo, draft = np.zeros((400, 600, 3)), np.zeros((400, 600, 3))
+    photo[:], draft[:] = (45, 30, 45), (12, -14, 10)
+    photo[..., 0] += noise[0]
+    draft[..., 0] += np.abs(noise[1])
+    look = photo.copy()
+    look *= .4
+    result, report = look_finish.finish(picture(photo), picture(draft), picture(look))
+    part = np.s_[60:340, 60:540]
+    assert report['lifted'] and abs(hue(srgb_to_lab(result)[part]) - hue(photo[part])) < 6
+
+
+def open_sky_scene(top, bottom, add=None):
+    """400 rows of sky from one colour to another over dark trees, and the dark look a far too dark draft gives it."""
+    h, w = 900, 640
+    photo = np.zeros((h, w, 3))
+    photo[:] = (35, -8, 12)
+    photo[:400] = np.float64(top) + (np.float64(bottom) - top) * np.linspace(0, 1, 400)[:, None, None]
+    if add:
+        add(photo)
+    look = photo * (.42, .75, .75)
+    return picture(photo), picture(look)
+
+
+@pytest.mark.parametrize('bottom', [(88, 10, 32), (92, 0, 4)], ids=['sunset', 'haze'])
+def test_a_sky_from_blue_to_warm_or_white_has_no_edge(monkeypatch, bottom):
+    """The blue half was deepened, the other not: a hard line across the sky. A sunset keeps its glow."""
+    monkeypatch.setattr(look_finish, 'register', lambda *a: (np.eye(3), 200))
+    photo, look = open_sky_scene((68, -3, -26), bottom)
+    result, report = look_finish.finish(photo, look, look)
+    assert report['lifted'] and report['sky']
+    before, after = (srgb_to_lab(x)[10:380, 40:-40].mean(1) for x in (photo, result))
+    change = after - before
+    assert np.abs(change[24:] - change[:-24]).max() < 6                    # 17 and more with the edge
+    assert change[:60, 0].max() < -8                                       # deep above
+    if bottom[2] > 20:
+        assert after[-20:, 0].mean() > .85 * before[-20:, 0].mean()
+
+
+def test_a_white_building_keeps_its_edges_against_the_sky(monkeypatch):
+    """Its outer 20 px were painted over with sky."""
+    monkeypatch.setattr(look_finish, 'register', lambda *a: (np.eye(3), 200))
+
+    def building(photo):
+        photo[140:420, 220:420] = (93, 1, 6)
+    photo, look = open_sky_scene((74, -4, -24), (84, -5, -16), building)
+    lab = srgb_to_lab(look_finish.finish(photo, look, look)[0])
+    inside = lab[220:320, 290:350].reshape(-1, 3).mean(0)
+    for edge in (lab[220:320, 223:230], lab[220:320, 410:417], lab[143:150, 290:350]):
+        assert np.linalg.norm(edge.reshape(-1, 3).mean(0) - inside) < 5
+
+
+def test_thin_clouds_stay_white(monkeypatch):
+    """They were tinted like the deepened sky: 0.67 of the difference in colour was left; now 0.78."""
+    monkeypatch.setattr(look_finish, 'register', lambda *a: (np.eye(3), 200))
+    y, x = np.mgrid[0:900, 0:640]
+    veil = (.6 * np.exp(-((y - 160) ** 2 / 2 / 18 ** 2 + (x - 320) ** 2 / 2 / 60 ** 2)))[..., None]
+
+    def cloud(photo):
+        photo += veil * ((94, 0, 0) - photo)
+    photo, look = open_sky_scene((70, -4, -28), (74, -4, -24), cloud)
+    before, after = (srgb_to_lab(x) for x in (photo, look_finish.finish(photo, look, look)[0]))
+    differs = lambda lab: np.linalg.norm((lab[150:170, 300:340].mean((0, 1)) - lab[150:170, 20:40].mean((0, 1))))
+    assert differs(after) > .72 * differs(before)
+    assert after[150:170, 300:340, 1].mean() > -6                          # not turquoise
