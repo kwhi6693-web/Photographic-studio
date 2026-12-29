@@ -19,9 +19,10 @@ import numpy as np
 from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from look_transfer import cv2
+from look_transfer import cv2, open_edge
 from ps_common import blur, guided, lab_to_lin, srgb_to_lab, to_srgb
 
+OPEN_SKY = .35
 MIN_MEDIAN = 20.0     # 27 photos: every stained exhibit but two was darker, every garden and building brighter
 
 
@@ -47,6 +48,70 @@ def sky(lab):
     _, places = cv2.connectedComponentsWithStats(clear.astype(np.uint8))[:2]
     top = np.unique(places[:max(4, L.shape[0] // 100)])
     return soft(np.isin(places, top[top > 0]), 1.5)
+
+
+def blue_sky(lab):
+    """(core, alpha) of a plain or cloudy blue sky in the upper part of the frame; None when there is none, or when its outline
+    does not follow edges of the photo (half a dusk sky: a border would show in the middle of it).
+    alpha: how much of each pixel is sky, so that roofs, twigs and lamps keep the photo's own soft outline."""
+    s = max(lab.shape[:2]) / 1536
+    L = lab[..., 0]
+    smooth = soft(np.abs(L - soft(L, 2 * s)), 3 * s) < 1.2
+    clear = smooth & (L > 30) & (lab[..., 2] < -9) & (lab[..., 2] < -1.2 * np.abs(lab[..., 1]))
+    _, places = cv2.connectedComponentsWithStats(clear.astype(np.uint8))[:2]
+    ids, sizes = np.unique(places, return_counts=True)
+    high = np.unique(places[:L.shape[0] // 6])
+    core = np.isin(places, [i for i, size in zip(ids, sizes) if i > 0 and size > .003 * L.size and i in high])
+    if core.mean() < .03:
+        return None
+    core = core.astype(np.float32)
+    reach = 14 * s
+    near = blur(core, reach)
+    sky_colour = np.stack([blur(lab[..., c] * core, reach) / (near + 1e-4) for c in range(3)], -1)
+    # what stands in front of the sky: clearly another colour than the sky beside it
+    apart = np.linalg.norm(lab - sky_colour, axis=-1)
+    front = ((apart > 18) & (core < .5)).astype(np.float32)
+    beside = blur(front, 5 * s)
+    front_colour = np.stack([blur(lab[..., c] * front, 5 * s) / (beside + 1e-4) for c in range(3)], -1)
+    line = front_colour - sky_colour
+    share = ((lab - sky_colour) * line).sum(-1) / ((line * line).sum(-1) + 1e-3)
+    alpha = np.where(beside > .02, 1 - np.clip(share, 0, 1), 1 - ramp(apart, 7, 20)) * ramp(near, .002, .02)
+    alpha = np.maximum(core, alpha).astype(np.float32)
+    return (core, alpha) if open_edge(lab, alpha > .5) <= OPEN_SKY else None
+
+
+def clean_sky(photo, picture, draft, coverage=None):
+    """The photo's own blue sky plus only the broad gradient of G's change. 2026-12-29, black facade against a blue sky: the
+    transfer left a violet band and a bright rim along the facade, and holding the sky's hue afterwards left blotches."""
+    found = blue_sky(photo)
+    if found is None:
+        return picture, 0.0
+    core, alpha = found
+    longest = max(core.shape)
+    seen = core if coverage is None else core * (coverage > .99)
+    land = (1 - ramp(alpha, 0, .1)).astype(np.float32)
+    out = picture.copy()
+    for c in range(3):
+        change = broad(draft[..., c] - photo[..., c], seen, .05 * longest)
+        beside = broad(picture[..., c] - photo[..., c], land, 6 * longest / 1536, 2)
+        mixed = photo[..., c] + alpha * change + (1 - alpha) * beside
+        edge = np.clip(ramp(alpha, 0, .1) + 0, 0, 1)
+        out[..., c] = picture[..., c] * (1 - edge) + mixed * edge
+    return out, round(float(core.mean()), 3)
+
+
+def broad(value, weight, sigma, k=8):
+    """Weighted mean over a wide neighbourhood, worked out on a small copy."""
+    height, width = value.shape
+    k = max(1, min(k, min(height, width) // 50))
+    size = (max(1, width // k), max(1, height // k))
+
+    def shrunk(x):
+        return blur(np.asarray(Image.fromarray(np.float32(x)).resize(size, Image.BOX), np.float32), max(1, sigma / k))
+    # far from any weight the mean of the whole keeps the value sensible
+    total = float((value * weight).sum() / max(float(weight.sum()), 1e-3))
+    mean = (shrunk(value * weight) + 1e-3 * total) / (shrunk(weight) + 1e-3)
+    return np.asarray(Image.fromarray(np.float32(mean)).resize((width, height), Image.BICUBIC), np.float32)
 
 
 def small(x, step):
@@ -162,13 +227,14 @@ def relight(original, look, aligned, coverage=None, signs=()):
     """(picture, report). signs: boxes (0..1) of lettering, which never gets darker than the look route left it."""
     parts = Parts(original, look, aligned, coverage)
     lab, corrected = parts.picture()
+    lab, sky_share = clean_sky(parts.photo, lab, parts.draft, coverage)
     height, width = lab.shape[:2]
     for x0, y0, x1, y1 in signs:
         box = np.zeros((height, width), np.float32)
         box[int(y0 * height):int(np.ceil(y1 * height)), int(x0 * width):int(np.ceil(x1 * width))] = 1
         lab[..., 0] += np.maximum(parts.look[..., 0] - lab[..., 0], 0) * soft(box, 4 * parts.scale)
     return (np.clip(to_srgb(lab_to_lin(lab)), 0, 1).astype(np.float32),
-            {'subject_share': round(float(parts.subject.mean()), 3), 'corrected': dict(zip(('light', 'colour', 'washed'), corrected))})
+            {'subject_share': round(float(parts.subject.mean()), 3), 'blue_sky': sky_share, 'corrected': dict(zip(('light', 'colour', 'washed'), corrected))})
 
 
 if __name__ == '__main__':

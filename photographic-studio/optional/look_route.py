@@ -196,7 +196,11 @@ def run(source, drafts, params, output, reason, genre=None):
             steps['objective_failure'] = failure
             steps['verdict'] = 'FAILED: ' + failure
             return steps
-        held, area = hold(srgb_to_lab(photo), srgb_to_lab(protected))
+        lab_photo, lab_final = srgb_to_lab(photo), srgb_to_lab(protected)
+        held, area = hold(lab_photo, lab_final)
+        found = subject_light.blue_sky(lab_photo) if area and steps.get('subject_light', {}).get('blue_sky') else None
+        if found is not None:                   # the sky has its own smooth gradient already; holding patches of it left blotches
+            held = lab_final + (held - lab_final) * (1 - found[1][..., None])
         steps['own_colour'] = {'changed_area': round(area, 4)}
         save_png(np.clip(to_srgb(lab_to_lin(held)), 0, 1) if area else protected, output)
     steps['verdict'] = 'DELIVER_LOOK'
