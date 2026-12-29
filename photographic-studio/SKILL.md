@@ -77,7 +77,7 @@ description: 独立的非人像摄影后期工作流，面向任何能看图的 
 第 2 稿交给命令处理，每张照片最多补抽一次。按命令结果交付。
 
 - `DELIVER_LOOK (main route)`：**园林、建筑、街景、风光等不太暗的照片都走这条**（试用版）。画面全部是原片像素，主体借用 G 的光和颜色，墙面、砖瓦保持原片本色。回执标签为 `原片像素 + G 光色`，来源句按它选。
-- `DELIVER_G_DIRECT`：偏暗的照片和博物馆展品（`--genre=museum`）仍可能走这条。交付。哨兵提醒、`physics_final.serious`、`drift`、接缝数值和 `small_flags` 只作为光色或纹理记录写进回执。
+- `DELIVER_G_DIRECT`：较暗但不算极暗的照片，和 keep 占画面不多的博物馆展品（`--genre=museum`）仍走这条。交付。哨兵提醒、`physics_final.serious`、`drift`、接缝数值和 `small_flags` 只作为光色或纹理记录写进回执。
 - `DELIVER_LOOK (…)`：保留原片像素，借用 G 的光和颜色。原片极暗或 keep 合计超过画面 40% 时，两稿都优先尝试这条路线。G 稿比原片暗太多时（回执 `too_dark`），命令直接用手上这张 G 稿改走这条路线，不补抽。要贴回的文字或人物会露出贴痕时（回执 `restore.shows`），也一样改走这条路线，不补抽。其他 G 直出硬故障也可进入这条路线。命令检查裁切、高光保护后的候选，通过才交付。回执标签为 `原片像素 + G 光色`。
 - `DELIVER_QUICK_N (…)`：第 2 稿仍有 `time_shift` 或 `clipping` 时，或“原片像素 + G 光色”也做不成时，自动快速 N 直出。回执标签为 `N 直出`。
 
@@ -173,6 +173,7 @@ T3 没有代码环境，给不出 .jpg 链接，也没有单独的中间稿，�
 | `optional/to_jpeg.py` | v1.6.0：成片、中间稿转 JPEG，作为可点击链接交付，iPhone 上能存进照片 App |
 | `optional/look_route.py` | v1.6.3：“原片像素 + G 光色”路线（由 `pipeline.py` 自动调用，内部用 `look_transfer.py`；v1.6.8 起用 `look_finish.py` 收尾，防止过暗和发灰） |
 | `optional/subject_light.py` | 试用版：主体借 G 的光色、细节全用原片（由 `look_route.py` 自动调用） |
+| `optional/photo_grade.py` | 试用版：极暗的照片和展品只跟 G 学整体影调和各色系的色调，细节全用原片（由 `look_route.py` 自动调用） |
 | `optional/batch_check.py` | v1.6.5：2 张以上时开头核对张数（`start`）、结尾核对每张的回执和成片 .jpg（`end`），只报不改 |
 | `optional/sentinel.py` | v1.6.0：g-direct 自动运行的两个只读哨兵（纹理重画、暗部脑补），结果写进回执 |
 | `references/reframe_rules.md` | 构图手法与必查项的完整版 |

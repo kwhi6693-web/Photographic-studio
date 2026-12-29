@@ -47,7 +47,13 @@ def sky(lab):
     clear = smooth & (L > 45) & ((lab[..., 2] < -6) | ((L > 78) & (np.hypot(lab[..., 1], lab[..., 2]) < 8)))
     _, places = cv2.connectedComponentsWithStats(clear.astype(np.uint8))[:2]
     top = np.unique(places[:max(4, L.shape[0] // 100)])
-    return soft(np.isin(places, top[top > 0]), 1.5)
+    found = np.isin(places, top[top > 0])
+    if found.any() and np.median(lab[..., 2][found]) > -6:
+        # pale: sky, or just a light wall or screen? A sky ends at things; part of a wall ends nowhere and would show as a stain
+        whole = cv2.dilate(found.astype(np.float32), np.ones((21, 21), np.uint8)) > .5
+        if open_edge(lab, whole) > OPEN_SKY:
+            found[:] = False
+    return soft(found, 1.5)
 
 
 def blue_sky(lab):

@@ -27,8 +27,10 @@ import tempfile
 from pathlib import Path
 import numpy as np
 
+import photo_grade
 import subject_light
 from keep_regions import regions_of
+from g_first import align_g
 from look_finish import Pictures, finish
 from ps_common import lab_to_lin, load_rgb, save_png, srgb_to_lab, to_srgb
 from pipeline import reframe_args, tool
@@ -118,46 +120,49 @@ def run(source, drafts, params, output, reason, genre=None):
         except OSError as error:
             steps['verdict'] = f'FAILED: unreadable original: {error}'
             return steps
-        night_args = ['--night'] if genre == 'night' or very_dark else []
-        why = 'very_dark' if very_dark else None
-        if genre == 'night':
-            why = 'both' if very_dark else 'genre=night'
-        report = tool('look_transfer.py', source, chosen, looked, folder / 'look.json', *night_args)
-        steps['look_transfer'] = {'verdict': report.get('verdict'), 'flags': report.get('flags', [])}
-        if not str(report.get('verdict', '')).startswith('DONE') or not looked.exists():
-            steps['verdict'] = 'FAILED: ' + str(report.get('verdict'))
-            return steps
-        steps['night_mode'] = {'on': bool(night_args), 'why': why}
-        original = load_rgb(source)
+        original, draft = load_rgb(source), load_rgb(chosen)
         regions = regions_of(params)
         # boxes over most of the frame are the subject itself (an exhibit), not lettering to hold at its brightness
         signs = [] if keep_area(regions) > KEEP_AREA_MAX else [region for region in regions if is_sign(region['what'])]
-        draft, look = load_rgb(chosen), load_rgb(looked)
-        pictures = Pictures(original, draft, look)
-        finished, steps['dark_floor'] = finish(original, draft, look, [region['box'] for region in signs], pictures)
-        if steps['dark_floor']['lifted'] and regions:          # without a lift the boxes play no part
-            patch = []
-            if any((edge['step'] or 0) > LIMIT for edge in keep_edges(original, finished, signs)):
-                # a step can be seen at the edge of a sign box: is it the box, or G's light running through the place?
-                plain, report = finish(original, draft, look, (), pictures)
-                held = keep_edges(original, finished, signs, plain)
-                patch = [sign for sign, edge in zip(signs, held) if (edge['step'] or 0) > LIMIT]
-                if patch:
-                    kept = [sign['box'] for sign in signs if sign not in patch]
-                    finished, steps['dark_floor'] = finish(original, draft, look, kept, pictures) if kept else (plain, report)
-            edges = keep_edges(original, finished, regions)
-            worst = max(edges, key=lambda edge: edge['step'] or 0)
-            steps['keep_edges'] = {'worst': worst['step'], 'worst_what': worst['what'], 'limit': EDGE_STOP,
-                                   'signs': [region['what'] for region in signs],
-                                   'released': [region['what'] for region in patch], 'boxes': edges}
-            if (worst['step'] or 0) > EDGE_STOP:
-                steps['keep_failure'] = f"keep box stands out: {worst['what']} {worst['step']}"
-                steps['verdict'] = 'FAILED: ' + steps['keep_failure']
+        aligned, alignment = align_g(original, draft)
+        if aligned is not None and not subject_light.wanted(triggers(source, []).get('median_L', 0), genre):
+            # dark photos and exhibits: one tone curve and a few broad colour shifts, nothing placed from G
+            finished, steps['photo_grade'] = photo_grade.grade(original, aligned, alignment.get('_coverage'),
+                                                               [sign['box'] for sign in signs])
+        else:
+            night_args = ['--night'] if genre == 'night' or very_dark else []
+            why = 'very_dark' if very_dark else None
+            if genre == 'night':
+                why = 'both' if very_dark else 'genre=night'
+            report = tool('look_transfer.py', source, chosen, looked, folder / 'look.json', *night_args)
+            steps['look_transfer'] = {'verdict': report.get('verdict'), 'flags': report.get('flags', [])}
+            if not str(report.get('verdict', '')).startswith('DONE') or not looked.exists():
+                steps['verdict'] = 'FAILED: ' + str(report.get('verdict'))
                 return steps
-        if subject_light.wanted(triggers(source, []).get('median_L', 0), genre):
-            from g_first import align_g
-            aligned, alignment = align_g(original, draft)
-            if aligned is not None:         # without it the look above is a complete picture
+            steps['night_mode'] = {'on': bool(night_args), 'why': why}
+            look = load_rgb(looked)
+            pictures = Pictures(original, draft, look)
+            finished, steps['dark_floor'] = finish(original, draft, look, [region['box'] for region in signs], pictures)
+            if steps['dark_floor']['lifted'] and regions:          # without a lift the boxes play no part
+                patch = []
+                if any((edge['step'] or 0) > LIMIT for edge in keep_edges(original, finished, signs)):
+                    # a step can be seen at the edge of a sign box: is it the box, or G's light running through the place?
+                    plain, report = finish(original, draft, look, (), pictures)
+                    held = keep_edges(original, finished, signs, plain)
+                    patch = [sign for sign, edge in zip(signs, held) if (edge['step'] or 0) > LIMIT]
+                    if patch:
+                        kept = [sign['box'] for sign in signs if sign not in patch]
+                        finished, steps['dark_floor'] = finish(original, draft, look, kept, pictures) if kept else (plain, report)
+                edges = keep_edges(original, finished, regions)
+                worst = max(edges, key=lambda edge: edge['step'] or 0)
+                steps['keep_edges'] = {'worst': worst['step'], 'worst_what': worst['what'], 'limit': EDGE_STOP,
+                                       'signs': [region['what'] for region in signs],
+                                       'released': [region['what'] for region in patch], 'boxes': edges}
+                if (worst['step'] or 0) > EDGE_STOP:
+                    steps['keep_failure'] = f"keep box stands out: {worst['what']} {worst['step']}"
+                    steps['verdict'] = 'FAILED: ' + steps['keep_failure']
+                    return steps
+            if aligned is not None:                 # without it the look above is a complete picture
                 finished, steps['subject_light'] = subject_light.relight(original, finished, aligned, alignment.get('_coverage'),
                                                                          [sign['box'] for sign in signs])
         current, source_grid = folder / 'finished.png', folder / 'source.png'
@@ -198,7 +203,7 @@ def run(source, drafts, params, output, reason, genre=None):
             return steps
         lab_photo, lab_final = srgb_to_lab(photo), srgb_to_lab(protected)
         held, area = hold(lab_photo, lab_final)
-        found = subject_light.blue_sky(lab_photo) if area and steps.get('subject_light', {}).get('blue_sky') else None
+        found = subject_light.blue_sky(lab_photo) if area and (steps.get('subject_light') or steps.get('photo_grade') or {}).get('blue_sky') else None
         if found is not None:                   # the sky has its own smooth gradient already; holding patches of it left blotches
             held = lab_final + (held - lab_final) * (1 - found[1][..., None])
         steps['own_colour'] = {'changed_area': round(area, 4)}
