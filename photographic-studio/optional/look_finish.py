@@ -26,6 +26,8 @@ When it is not needed, brightness stays as it is and only dark colours that neit
 Every weight is a smooth function of the photo's own colour and brightness, not of a region: the first draft marked regions,
 and branches that cut the sky into pieces left hard edges and halos. Inside foliage the gaps are judged by the average of
 the gaps around them, because JPEG stores colour in small blocks. numpy + Pillow; OpenCV or cvlite. About 4-9 s."""
+from functools import cached_property
+
 import numpy as np
 from PIL import Image
 try:
@@ -75,6 +77,12 @@ def wide_blur(x, radius):
     return np.asarray(Image.fromarray(f32(blur(np.asarray(small), radius / k))).resize((w, h), Image.BILINEAR))
 
 
+def median_below(x, limit):
+    """np.median(x) < limit, by counting: the median itself is only needed when it lies between two values"""
+    below, half = int(np.count_nonzero(x < limit)), x.size // 2
+    return below > half if x.size % 2 or below != half else bool(np.median(x) < limit)
+
+
 def luminance(L):
     return np.where(L > 8, ((L + 16) / 116) ** 3, L / 903.3)
 
@@ -84,9 +92,16 @@ def at_brightness(linear, L_from, L_to):
     return np.maximum(linear, 0) * ((luminance(L_to) + 1e-4) / (luminance(L_from) + 1e-4))[..., None]
 
 
+def strongest(x):
+    """x.max(-1) for three colours, several times faster"""
+    return np.maximum(np.maximum(x[..., 0], x[..., 1]), x[..., 2])
+
+
 def saturation(linear):
-    s = np.clip(to_srgb(np.clip(linear, 0, 1)), 0, 1)
-    return 1 - s.min(-1) / np.maximum(s.max(-1), 1e-3)
+    # the weakest and the strongest colour in linear light are the weakest and the strongest on the screen as well
+    weakest = np.minimum(np.minimum(linear[..., 0], linear[..., 1]), linear[..., 2])
+    low, high = (np.clip(to_srgb(np.clip(x, 0, 1)), 0, 1) for x in (weakest, strongest(linear)))
+    return 1 - low / np.maximum(high, 1e-3)
 
 
 def masked_mean(x, weight, radius):
@@ -98,11 +113,11 @@ def smooth_ab(lab):
     return np.stack([blur(lab[..., 1], 3), blur(lab[..., 2], 3)], -1)
 
 
-def outside(photo, draft, lab, L0, L, held=False):
+def outside(photo, draft, lab, L0, L, held=False, L_draft=None):
     """how far the colour of lab is from everything between the photo's and G's at the same brightness: what to add.
     held: the photo's hue as strong as G's colour is allowed as well - that is what rule 2 makes of a golden mat"""
     a = smooth_ab(lin_to_lab(np.clip(at_brightness(photo, L0, L), 0, 1)))
-    b = smooth_ab(lin_to_lab(np.clip(at_brightness(draft, lin_to_lab(draft)[..., 0], L), 0, 1)))
+    b = smooth_ab(lin_to_lab(np.clip(at_brightness(draft, lin_to_lab(draft)[..., 0] if L_draft is None else L_draft, L), 0, 1)))
     p = smooth_ab(lab)
 
     def to_line(a, b):
@@ -246,16 +261,20 @@ def deepen(clear, gain):
     as far as SKY_DEPTH asks, but not beyond SKY_VIVID or the photo's own saturation, whichever is higher. A sky that is
     nearly white in the photo is not made blue."""
     tone = np.clip(clear * gain, 1e-4, None)
-    grey, limit = (tone @ LUMA)[..., None], np.maximum(SKY_LIMIT, saturation(clear))
+    own = saturation(clear)
+    grey, limit = (tone @ LUMA)[..., None], np.maximum(SKY_LIMIT, own)
     keep = np.ones(tone.shape[:2], np.float32)
     for _ in range(4):                                    # towards grey until the saturation fits
-        keep *= np.clip(limit / np.maximum(saturation(grey + (tone - grey) * keep[..., None]), 1e-3), 0, 1)
+        now = saturation(grey + (tone - grey) * keep[..., None])
+        if not (now > limit).any():
+            break
+        keep *= np.clip(limit / np.maximum(now, 1e-3), 0, 1)
     tone = grey + (tone - grey) * keep[..., None]
     before, after = np.clip(clear @ LUMA, 1e-3, 0.98), np.clip(tone @ LUMA, 1e-3, 0.98)
     power = np.clip(np.log(after) / np.log(before), 1, 4)[..., None]
     deep = np.clip(clear, 1e-4, 1) ** power
     deep = deep * (after / np.maximum(deep @ LUMA, 1e-4))[..., None]
-    own, now, full = saturation(clear), saturation(tone), saturation(deep)
+    now, full = saturation(tone), saturation(deep)
     depth = SKY_DEPTH * ramp(own, 0.08, 0.24)
     wanted = np.minimum(own + depth * np.maximum(full - own, 0), np.maximum(SKY_VIVID, own))
     k = np.clip((wanted - now) / np.maximum(full - now, 1e-3), 0, 1)[..., None]
@@ -293,25 +312,86 @@ def lay_sky(photo, look, L0, L, share, found):
     return base * ratio * gain
 
 
-def finish(original, draft, looked, boxes=()):
+class Pictures:
+    """v1.6.9: the photo, G's draft and the look, with everything the rules read from them that does not depend on the sign
+    boxes. look_route.py finishes one photo up to three times with other boxes; this part is worked out once."""
+
+    def __init__(self, original, draft, looked):
+        self.original, self.draft, self.looked = original, draft, looked
+        self.photo, self.look = to_linear(original), to_linear(looked)
+        self.lab0, self.lab1 = lin_to_lab(self.photo), lin_to_lab(self.look)
+
+    @cached_property
+    def aligned(self):
+        """G's draft on the photo's pixels, in linear light; None when it cannot be lined up"""
+        h, w = self.original.shape[:2]
+        H, _ = register(self.original, self.draft)
+        if H is None or not np.isfinite(H).all():
+            return None
+        return to_linear(cv2.warpPerspective(self.draft, H, (w, h), flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP,
+                                             borderMode=cv2.BORDER_REPLICATE))
+
+    @cached_property
+    def lab_aligned(self):
+        return lin_to_lab(self.aligned)
+
+    @cached_property
+    def agree(self):
+        """rule 2: where G drew what is in the photo"""
+        if self.aligned is None:
+            return np.zeros(self.lab0.shape[:2], np.float32)
+        return confidence(self.lab0[..., 0], self.lab_aligned[..., 0])
+
+    @cached_property
+    def smooth(self):
+        return np.stack([blur(self.lab0[..., c], 3) for c in range(3)], -1)
+
+    @cached_property
+    def chroma(self):
+        return np.hypot(self.lab0[..., 1], self.lab0[..., 2])
+
+    @cached_property
+    def tint(self):
+        return wide_blur(f32(self.chroma), 6)
+
+    @cached_property
+    def warm(self):
+        """sunlit warm stone and wood"""
+        lab = self.lab0
+        return ramp(blur(lab[..., 2], 2), 3, 12) * ramp(blur(lab[..., 1], 2), -7, -1) * ramp(blur(lab[..., 0], 2), 40, 56)
+
+    @cached_property
+    def wall(self):
+        """a lit surface, not the reflection of a lamp on a vase"""
+        return ramp(wide_blur(self.warm, min(self.warm.shape) / 50), 0.45, 0.75)
+
+    @cached_property
+    def dark(self):
+        return ramp(blur(self.lab0[..., 0], 1.5), *DARK)
+
+    @cached_property
+    def vivid(self):
+        return blur(f32(saturation(self.photo)), 4)
+
+
+def finish(original, draft, looked, boxes=(), pictures=None):
     """original, draft (G) and looked (look_transfer's result): sRGB 0-1. boxes: around signs and lettering, 0-1 fractions.
+    pictures: Pictures(original, draft, looked), when the caller finishes the same photo more than once.
     Returns the finished picture and a report. Without a registration G's colours cannot be compared with the photo's:
     a photo that does not need the floor stays as it is, one that does is finished in its own colours."""
     h, w = original.shape[:2]
-    photo, look = to_linear(original), to_linear(looked)
-    lab0, lab1 = lin_to_lab(photo), lin_to_lab(look)
+    known = pictures or Pictures(original, draft, looked)
+    photo, look, lab0, lab1 = known.photo, known.look, known.lab0, known.lab1
     L0, L1 = lab0[..., 0], lab1[..., 0]
     median0, median1 = float(np.median(L0)), float(np.median(L1))
     report = {'median_original': round(median0, 1), 'median_look': round(median1, 1), 'floor': round(FLOOR * median0, 1),
               'blend': 0.0, 'lifted': median1 < FLOOR * median0}
-    H, _ = register(original, draft)
-    report['registered'] = H is not None and bool(np.isfinite(H).all())
-    aligned = cv2.warpPerspective(draft, H, (w, h), flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP,
-                                  borderMode=cv2.BORDER_REPLICATE) if report['registered'] else None
+    aligned = known.aligned
+    report['registered'] = aligned is not None
     if not report['lifted']:
         if aligned is None:
             return looked, report
-        out, changed, report['dark_colour_fixed'] = clean_dark(photo, to_linear(aligned), look, L0, L1)
+        out, changed, report['dark_colour_fixed'] = clean_dark(photo, aligned, look, L0, L1)
         return np.where(changed[..., None], out, looked), report
 
     text = np.zeros((h, w), np.float32)
@@ -332,27 +412,26 @@ def finish(original, draft, looked, boxes=()):
         return (L1 + curve * np.maximum(L0 - L1, 0)) * (1 - text) + np.maximum(L1 + share * np.maximum(L0 - L1, 0), hold * L0) * text
 
     share, low, high = 0.0, 0.0, 1.0
-    if np.median(bright(0.0)) < FLOOR * median0:
+    if median_below(bright(0.0), FLOOR * median0):
         for _ in range(18):
             share = (low + high) / 2
-            low, high = (share, high) if np.median(bright(share)) < FLOOR * median0 else (low, share)
+            low, high = (share, high) if median_below(bright(share), FLOOR * median0) else (low, share)
         share = high
     L = bright(share)
     ours, theirs = at_brightness(photo, L0, L), at_brightness(look, L1, L)
 
     # 2: how faithfully G drew each kind of colour - a table over the photo's colours, not a map of places
-    agree = np.zeros((h, w), np.float32) if aligned is None else confidence(L0, lin_to_lab(to_linear(aligned))[..., 0])
-    smooth = np.stack([blur(lab0[..., c], 3) for c in range(3)], -1)
+    agree, smooth = known.agree, known.smooth
     everywhere = np.ones((h, w), bool)[::2, ::2]
-    table = lambda v: apply_lut(fit_lut(smooth[::2, ::2], np.repeat(f32(v)[..., None], 3, -1)[::2, ::2], everywhere), smooth)[..., 0]
+    table = lambda v: apply_lut(fit_lut(smooth[::2, ::2], f32(v)[::2, ::2, None], everywhere), smooth)[..., 0]
     use = np.clip((table(agree * (1 - sky)) / np.maximum(table(1 - sky), 0.05) - FAITHFUL[0]) / FAITHFUL[1], 0, 1)
     la, lb = lin_to_lab(np.clip(theirs, 0, 1)), lin_to_lab(np.clip(ours, 0, 1))
     apart = wide_blur(f32(np.hypot(la[..., 1] - lb[..., 1], la[..., 2] - lb[..., 2])), 6)
-    chroma0 = np.hypot(lab0[..., 1], lab0[..., 2])
+    chroma0, tint = known.chroma, known.tint
     # sunlit warm stone and wood always take G's light, also where G redrew the pattern of light on them
-    warm = ramp(blur(lab0[..., 2], 2), 3, 12) * ramp(blur(lab0[..., 1], 2), -7, -1) * ramp(blur(L0, 2), 40, 56)
+    warm = known.warm
     use = np.maximum(use, warm)
-    use = use * np.minimum(1, (FAR[0] + FAR[1] * wide_blur(f32(chroma0), 6)) / np.maximum(apart, 1e-3))
+    use = use * np.minimum(1, (FAR[0] + FAR[1] * tint) / np.maximum(apart, 1e-3))
     # lifted back to the photo's brightness, G's dark amber on a golden mat or a sunlit wall would come out pink. Only the
     # hue is held: brightness and strength of colour, so G's contrast and warmth, stay as they are
     # (averaged over the warm pixels only: blue glaze beside a gold rim would turn the rim green)
@@ -362,18 +441,17 @@ def finish(original, draft, looked, boxes=()):
     full = lin_to_lab(theirs)
     turn = np.angle(np.exp(1j * (angle(full) - angle(lab0))))
     beyond = lambda degrees: turn - np.clip(turn, -np.deg2rad(degrees), np.deg2rad(degrees))
-    tint = wide_blur(f32(chroma0), 6)
     coloured = ramp(tint, *COLOURED)
-    wall = ramp(wide_blur(warm, min(h, w) / 50), 0.45, 0.75)         # a lit surface, not the reflection of a lamp on a vase
+    wall = known.wall
     back = f32((beyond(TURN) * coloured + beyond(PALE_TURN) * ramp(tint, *PALE) * (1 - coloured) * wall) * warm)
     kept = full.copy()
     kept[..., 1] = full[..., 1] * np.cos(back) + full[..., 2] * np.sin(back)
     kept[..., 2] = full[..., 2] * np.cos(back) - full[..., 1] * np.sin(back)
     theirs = np.where((np.abs(back) > 1e-4)[..., None], np.maximum(lab_to_lin(kept), 0), theirs)
     # 4: comes after rule 2, so it wins
-    use = use * ramp(blur(L0, 1.5), *DARK)
+    use = use * known.dark
     # 3
-    s0, s1 = blur(f32(saturation(photo)), 4), blur(f32(saturation(theirs)), 4)
+    s0, s1 = known.vivid, blur(f32(saturation(theirs)), 4)
     limit = s0 * (VIVID[0] - (VIVID[0] - VIVID[1]) * ramp(s0, VIVID[2], VIVID[3]))
     over = wide_blur(f32(np.clip((s1 - limit) / np.maximum(s1 - s0, 1e-3), 0, 1) * (s1 > limit) * (1 - warm)), 6)
     # 6: a vivid sign does not get paler either
@@ -390,7 +468,7 @@ def finish(original, draft, looked, boxes=()):
         # on gold). Only where G drew what is in the photo, or its leaf would colour a flower. Not the sky, that is deepened
         # on purpose
         full = lin_to_lab(np.maximum(out, 0))
-        miss = outside(photo, to_linear(aligned), full, L0, full[..., 0], held=True)
+        miss = outside(photo, aligned, full, L0, full[..., 0], held=True, L_draft=known.lab_aligned[..., 0])
         weight = ramp(np.linalg.norm(miss, axis=-1), *FOREIGN) * agree * (1 - sky) * ramp(L, 6, 14)
         report['foreign_colour_fixed'] = round(float((weight > 0.3).mean()), 3)
         full[..., 1:] += miss * weight[..., None]
@@ -406,8 +484,8 @@ def finish(original, draft, looked, boxes=()):
     out = np.where((dark > 0)[..., None], np.maximum(lab_to_lin(lab), 0), out)
 
     # back into range without a change of hue; never whiter than the photo
-    top, grey = out.max(-1, keepdims=True), (out @ LUMA)[..., None]
-    ceiling = np.maximum(0.955, photo.max(-1, keepdims=True))
+    top, grey = strongest(out)[..., None], (out @ LUMA)[..., None]
+    ceiling = np.maximum(0.955, strongest(photo)[..., None])
     k = np.where(top > ceiling, (ceiling - np.minimum(grey, ceiling)) / np.maximum(top - grey, 1e-6), 1)
     out = np.minimum(grey, ceiling) + (out - grey) * np.clip(k, 0, 1)
     out = np.clip(to_srgb(np.clip(out, 0, 1)), 0, 1)

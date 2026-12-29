@@ -1,5 +1,25 @@
 # Changelog
 
+## v1.6.9
+
+手机出片更快，读片参考去掉旧说法，引擎换到当前路线。画质没有变化，G 提示词与 v1.6.8 一字不差。
+
+- 速度：手机实测 4 张合计少约两成（198.2 → 155.2 秒，ChatGPT，没有 OpenCV，每版各跑一次）；只算出片工具，不含 AI 画稿的时间。
+- 画质没有提升：同一张 AI 稿、同一份参数，成片与 v1.6.8 逐像素相同。
+- 回执：改走“原片像素 + G 光色”交付时，`next` 不再说“由快速 N 直出交付”。
+- 读片参考：去掉处方表、clarity、`grade.py` 参数等旧路线说法；`physics.md` 只留现在用得上的部分。
+- 引擎 v3.0.0：改走 Skill 的当前路线，用同一份工具；读片规则和提示词直接取自 `SKILL.md` 和参考页，不再各写一份。
+- 已知问题：枝叶放大有 AI 味。AI 重画的枝叶、松针和远树放大看会发糊、像油画，这一版没有解决。
+
+Photos finish sooner on a phone, the reading pages lose their old wording, and the engine runs the current route. Image quality is unchanged, and the G prompt is word for word that of v1.6.8.
+
+- Speed: on a phone, 4 photos took about a fifth less time in total (198.2 → 155.2 s, ChatGPT, no OpenCV, one run per version). This counts the finishing tools only, not the time the AI takes to draw.
+- Image quality is not better: with the same AI draft and parameters, finals are identical to v1.6.8 pixel for pixel.
+- Receipts: when "original pixels + G light & colour" delivers, `next` no longer says that quick N did.
+- Reading pages: wording of the old route (prescription table, clarity, `grade.py` parameters) is gone; `physics.md` keeps what is still used.
+- Engine v3.0.0: runs the skill's current route with the same tools and takes its reading rules and prompt from `SKILL.md` and the references instead of keeping a copy.
+- Known issue: leaves still look AI-made when you zoom in. Leaves, pine needles and far trees the AI redrew are smeared, a little like an oil painting; this version does not fix that.
+
 ## v1.6.8
 
 交图说人话、安装更简单、Display P3 照片颜色读对，太暗的 AI 稿不再直接交付。读片、G 提示词、裁切底线和补抽规则不变。

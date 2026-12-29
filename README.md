@@ -87,12 +87,12 @@ On the main route (T1), with two or more photos in one message, it first checks 
 <details>
 <summary>Show the engine example (developers)</summary>
 
-**On the command line (the engine, prototype)** — input: a photo file. Output: a folder with `final.png` (or `final_full.jpg` for photos larger than the working size), `receipt.json` with every step, its time and the estimated model cost, plus the intermediate files. A real run, replaying a recorded museum photo:
+**On the command line (the engine, prototype)** — input: a photo file. Output: a folder with `final.png` (or `final_full.jpg` at full size, when the photo is larger than the working size and the detail comes from the original), `receipt.json` with every step, its time and the estimated model cost, plus the intermediate files. A real run, replaying a recorded photo of a palace roof:
 
 ```text
 $ python -m studio_engine.cli run original.jpeg out/
-{ "status": "done", "final": "out/final.png", "route": "museum_strength", "seconds": 66.7, "cost_usd": 0.0 }
-steps: measure 1.3 s · brief · G · finish 26.0 s · settle 33.4 s · n_trim 0.3 s
+{ "status": "done", "final": "out/final.png", "route": "G 直出 + 细节贴回", "seconds": 6.5, "cost_usd": 0.0 }
+steps: brief · G · draw 1 6.5 s
 ```
 
 (`cost_usd` is 0 here because the replay provider makes no paid call; with a real model API the receipt shows the estimate.)
@@ -115,7 +115,7 @@ steps: measure 1.3 s · brief · G · finish 26.0 s · settle 33.4 s · n_trim 0
 | **Capability tiers** | what the skill does when your agent can't edit images or run Python (T1–T4, below) |
 | **Engine** | the same pipeline as a Python program, using model APIs with your own key (developers) |
 | **Replay** | an engine test mode that answers from recorded real runs instead of calling a paid model |
-| **Route** | (engine) which step of the automatic retry ladder produced the photo, e.g. `default`, `museum_strength` (stronger subject for museum pieces), `n_direct` |
+| **Route** | (engine) how the photo was made, in the same words as the skill's receipt: `G 直出 + 细节贴回` (AI draft with your details pasted back), `原片像素 + G 光色` (your pixels with the AI's light and colour) or `N 直出` (no AI picture) |
 
 ---
 
@@ -175,7 +175,7 @@ There are **two separate ways** to use Photographic Studio. They are different d
 
 | | Option 1 · Skill | Option 2 · Engine |
 |---|---|---|
-| What you download | [photographic-studio.zip](https://github.com/kwhi6693-web/Photographic-studio/releases/latest/download/photographic-studio.zip) | the whole repository (the `engine/` folder plus `legacy/v1.4/optional/`, the archived tools it uses by default) |
+| What you download | [photographic-studio.zip](https://github.com/kwhi6693-web/Photographic-studio/releases/latest/download/photographic-studio.zip) | the whole repository (the `engine/` folder uses the skill's own tools in `photographic-studio/`) |
 | Who it is for | anyone with an LLM agent with image generation | developers; the future app's back end |
 | API key | **not needed** | **needed** — your own OpenAI or Gemini key |
 | Who pays for the AI | your agent subscription, as usual | you, per use, on your own API account |
@@ -289,13 +289,13 @@ It looks at what the host can do first, then decides how to work:
 
 **How do I save the photos to my iPhone?** In the iPhone app it was tested in, the finished photo comes as a .jpg link — tapping it saves it to Files; open it in Files, then **Share → Save Image** to put it in Photos.
 
-**How long does one photo take?** Mostly as long as your agent's image model takes to make one draft; the project's own tools run in seconds. The engine's target is 2 minutes or less per photo.
+**How long does one photo take?** Mostly as long as your agent's image model takes to make one draft; the project's own tools then took 12 to 88 seconds per photo in a phone test (ChatGPT, 4 photos, v1.6.9), about a fifth less in total than v1.6.8, with identical finals. The engine's target is 2 minutes or less per photo.
 
 **Can I send several photos at once?** Yes. It edits them one by one, one finished photo each. On the main route (T1) it also counts them first and checks at the end that none was missed; if one could not be delivered, it says so.
 
 **Will it retouch portraits?** No. People as the main subject are out of scope.
 
-**Will it change what is in my photo?** The aim is not to add or remove anything, and the frame is never extended (it may straighten, correct perspective or crop where that presents the photo better). When your agent can run code, the protected text, signs, people and exhibits are put back from your original; elsewhere, an AI redraw can still differ in small ways. When it can't run code (T3), that step isn't available, so please check the photo yourself.
+**Will it change what is in my photo?** The aim is not to add or remove anything, and the frame is never extended (it may straighten, correct perspective or crop where that presents the photo better). When your agent can run code, the protected text, signs, people and exhibits are put back from your original; elsewhere, an AI redraw can still differ in small ways, and leaves can look AI-made when you zoom in (a known issue). When it can't run code (T3), that step isn't available, so please check the photo yourself.
 
 **What if I don't like the result?** Say what's wrong in a few words (`too warm`, `a bit clearer`): it rewrites the brief and redoes the photo.
 
@@ -309,15 +309,15 @@ It looks at what the host can do first, then decides how to work:
   <img src="docs/images/architecture.svg" alt="Two entry points — the skill (in an LLM agent with image generation) and the engine — with their deterministic tools" width="100%">
 </p>
 
-Two ways in. The skill runs the current route with the tools in `photographic-studio/optional/`. The engine still runs the earlier v1.4 route, from the archived copy in `legacy/v1.4/optional/` (its default tools path, `DEFAULT_TOOLS` in `engine/studio_engine/config.py`); it has not been moved to the skill's current route yet. Both test sets (with and without OpenCV) run on every pull-request update and every push to `main`, and cover both.
+Two ways in. Both run the same route with the same tools in `photographic-studio/optional/`, and the engine takes its reading rules and its prompt straight from the skill's files, so the two cannot drift apart. Only the step that carries an edit back to a very large photo still comes from the archive (`legacy/v1.4/optional/full_res.py`). Both test sets (with and without OpenCV) run on every pull-request update and every push to `main`, and cover both.
 
 | | Skill in an LLM agent with image generation (`photographic-studio/`) | Engine (`engine/`) |
 |---|---|---|
 | Status | in daily use | prototype, waiting for an API key |
-| Route | latest: G direct + detail restore, or original pixels + G light &amp; colour | the archived v1.4 route (`legacy/v1.4/`) |
+| Route | latest: G direct + detail restore, or original pixels + G light &amp; colour | the same |
 | Who runs the steps | the agent, reading `SKILL.md` | code |
 | G (image model) | the host's built-in image tool | an image-editing API (OpenAI / Gemini, set in `config.toml`) |
-| Good for | editing photos today | batch evaluation, full-resolution output, the future app's back end |
+| Good for | editing photos today | batch evaluation, full-size output where the detail is the original's, the future app's back end |
 | Target time | — | ≤ 2 minutes per photo |
 
 API keys are left empty on purpose: set `OPENAI_API_KEY` / `GEMINI_API_KEY` or fill `engine/config.toml` (git-ignored). Details in [`engine/README.md`](engine/README.md).
@@ -342,7 +342,7 @@ photographic-studio/          ← the skill itself (install this folder)
 │   ├── batch_check.py        ← photo count and delivery check for batches
 │   └── to_jpeg.py            ← .jpg links that save to iPhone Photos
 └── SHA256SUMS.txt
-legacy/v1.4/                  ← the archived v1.4 route (used by the engine)
+legacy/v1.4/                  ← the archived v1.4 route
 engine/                       ← the pipeline as code (prototype)
 ├── studio_engine/            ← pipeline · model providers · evaluation · CLI
 ├── service/app.py            ← HTTP API for the future app

@@ -351,9 +351,9 @@ def test_previous_draft_recheck_stops_before_final_render(tmp_path, monkeypatch)
             pytest.fail('a clean eligibility recheck must skip the duplicate scene check')
         return tool(name, *args)
 
-    def save_intermediate(pixels, path):
+    def save_intermediate(pixels, path, **options):
         assert path.name != 'candidate.png'
-        return save(pixels, path)
+        return save(pixels, path, **options)
 
     def reject_physics(*_):
         pytest.fail('eligibility recheck must skip final physics')

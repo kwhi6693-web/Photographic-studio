@@ -28,7 +28,7 @@ from pathlib import Path
 import numpy as np
 
 from keep_regions import regions_of
-from look_finish import finish
+from look_finish import Pictures, finish
 from ps_common import lab_to_lin, load_rgb, save_png, srgb_to_lab, to_srgb
 from pipeline import reframe_args, tool
 from quick_n import MIN_AREA, MIN_LONG_SIDE
@@ -132,17 +132,18 @@ def run(source, drafts, params, output, reason, genre=None):
         # boxes over most of the frame are the subject itself (an exhibit), not lettering to hold at its brightness
         signs = [] if keep_area(regions) > KEEP_AREA_MAX else [region for region in regions if is_sign(region['what'])]
         draft, look = load_rgb(chosen), load_rgb(looked)
-        finished, steps['dark_floor'] = finish(original, draft, look, [region['box'] for region in signs])
+        pictures = Pictures(original, draft, look)
+        finished, steps['dark_floor'] = finish(original, draft, look, [region['box'] for region in signs], pictures)
         if steps['dark_floor']['lifted'] and regions:          # without a lift the boxes play no part
             patch = []
             if any((edge['step'] or 0) > LIMIT for edge in keep_edges(original, finished, signs)):
                 # a step can be seen at the edge of a sign box: is it the box, or G's light running through the place?
-                plain, report = finish(original, draft, look)
+                plain, report = finish(original, draft, look, (), pictures)
                 held = keep_edges(original, finished, signs, plain)
                 patch = [sign for sign, edge in zip(signs, held) if (edge['step'] or 0) > LIMIT]
                 if patch:
                     kept = [sign['box'] for sign in signs if sign not in patch]
-                    finished, steps['dark_floor'] = finish(original, draft, look, kept) if kept else (plain, report)
+                    finished, steps['dark_floor'] = finish(original, draft, look, kept, pictures) if kept else (plain, report)
             edges = keep_edges(original, finished, regions)
             worst = max(edges, key=lambda edge: edge['step'] or 0)
             steps['keep_edges'] = {'worst': worst['step'], 'worst_what': worst['what'], 'limit': EDGE_STOP,
@@ -153,8 +154,8 @@ def run(source, drafts, params, output, reason, genre=None):
                 steps['verdict'] = 'FAILED: ' + steps['keep_failure']
                 return steps
         current, source_grid = folder / 'finished.png', folder / 'source.png'
-        save_png(finished, current)
-        save_png(original, source_grid)
+        save_png(finished, current, working=True)
+        save_png(original, source_grid, working=True)
         geometry = reframe_args(params.get('reframe') or {})
         if geometry:
             framed = folder / 'framed.png'

@@ -20,7 +20,7 @@ from .providers import NotConfigured, ProviderError
 
 def selftest(cfg_path=None, live=False) -> dict:
     cfg = load(cfg_path)
-    rep = {'tools_dir': str(cfg.tools_dir), 'tools_found': (cfg.tools_dir / 'finish.py').exists()}
+    rep = {'tools_dir': str(cfg.tools_dir), 'tools_found': (cfg.tools_dir / 'pipeline.py').exists()}
     for role, p in (('vision', cfg.vision), ('editor', cfg.editor)):
         rep[role] = {'provider': p.name, 'model': p.model or '(empty)', 'api_key': 'set' if p.api_key else '(empty)'}
         if p.name != 'replay' and (not p.api_key or not p.model):

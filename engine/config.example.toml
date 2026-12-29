@@ -22,5 +22,5 @@ price_per_call_usd = 0.10     # estimate for the cost report only
 work_size = 1536              # long edge of the working image
 g_max_calls = 2               # G calls per photo, retries included
 timeout_s = 180               # per network call
-# tools_dir = "../photographic-studio/optional"
-# replay_dir = ""             # provider = "replay": a folder with params.json, g.png, receipt.json
+# tools_dir = "..."            # default: the installed skill's own tools (photographic-studio/optional)
+# replay_dir = ""             # provider = "replay": a folder with params.json and g.png (g2.png: a second draw)

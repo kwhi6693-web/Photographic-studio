@@ -55,8 +55,8 @@ def evaluate(set_dir: str, out_dir: str, runs: int = 2, config: str | None = Non
             rc = r.receipt
             row.update({f'run{k}_status': r.status, f'run{k}_route': r.route, f'run{k}_reason': r.reason[:120],
                         f'run{k}_seconds': rc.get('seconds_total'), f'run{k}_cost_usd': rc.get('usage', {}).get('cost_usd_estimate'),
-                        f'run{k}_g_calls': rc.get('g_calls'), f'run{k}_intensity': str(rc.get('final_intensity'))[:60],
-                        f'run{k}_physics': str(rc.get('final_physics'))[:40]})
+                        f'run{k}_g_calls': rc.get('g_calls'),
+                        f'run{k}_physics': ', '.join((rc.get('final_physics') or {}).get('serious') or [])})
         ok = [f for f in finals if f]
         diffs = [_diff(a, b) for a, b in itertools.combinations(ok, 2)]
         row['run_diff_max'] = max(diffs) if diffs else ''
