@@ -27,6 +27,7 @@ import tempfile
 from pathlib import Path
 import numpy as np
 
+import subject_light
 from keep_regions import regions_of
 from look_finish import Pictures, finish
 from ps_common import lab_to_lin, load_rgb, save_png, srgb_to_lab, to_srgb
@@ -153,6 +154,12 @@ def run(source, drafts, params, output, reason, genre=None):
                 steps['keep_failure'] = f"keep box stands out: {worst['what']} {worst['step']}"
                 steps['verdict'] = 'FAILED: ' + steps['keep_failure']
                 return steps
+        if subject_light.wanted(triggers(source, []).get('median_L', 0), genre):
+            from g_first import align_g
+            aligned, alignment = align_g(original, draft)
+            if aligned is not None:         # without it the look above is a complete picture
+                finished, steps['subject_light'] = subject_light.relight(original, finished, aligned, alignment.get('_coverage'),
+                                                                         [sign['box'] for sign in signs])
         current, source_grid = folder / 'finished.png', folder / 'source.png'
         save_png(finished, current, working=True)
         save_png(original, source_grid, working=True)

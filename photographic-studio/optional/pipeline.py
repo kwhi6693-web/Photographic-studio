@@ -32,6 +32,8 @@ v1.6.5 receipt summary: every receipt gets a "summary" block (added; no existing
   status, label and reframed. Values that cannot be read are null and listed in summary.missing - never guessed.
   It is written after the image work, so it never changes a pixel. optional/batch_check.py reads it at the end of a batch.
   v1.6.8: summary.commit is the commit the code was packaged from (+changed: edited since; unknown: a copy without it).
+Trial 2026-12-29: unless the photo is dark (median L* < 20) or --genre=museum, a usable G is never delivered itself: the look
+  route gives the photo's own pixels with G's light on the subject (subject_light.py); verdict DELIVER_LOOK (main route).
 v1.6.6: pass genre to both look-route entries for night-aware transfer and enforce the shared crop limits.
 Deterministic; never asks; does not call G.
 """
@@ -286,15 +288,30 @@ def main():
                     failure = rec['steps']['look'].get('objective_failure')
                     if failure:
                         return deliver_quick_n('look candidate: ' + failure)
+        own_pixels = False
+        if skip_reason is None:
+            from subject_light import wanted
+            own_pixels = wanted(rec['steps']['look_trigger'].get('median_L', 0), genre)
         try:
             trial = run(src, g, params, out, genre, skip_reason=skip_reason,
-                        ghost_residual_limit_cli=cli_limit, direct=direct, draw=draw)
+                        ghost_residual_limit_cli=cli_limit, direct=direct, draw=draw, checks_only=own_pixels)
         except ValueError as exc:
             sys.exit(f'pipeline.py: {exc}')
         rec['steps'].update(trial['steps'])
         rec['next'].extend(trial['next'])
         if trial['verdict'].startswith('REDRAW_G'):
             return request_redraw(trial['verdict'])
+        if trial['verdict'] == 'G_USABLE':
+            # trial 2026-12-29: gardens, buildings, streets, daylight: the photo's own pixels with G's light on the subject
+            done = deliver_look([g], 'main route')
+            if done is not None:
+                return done
+            failure = rec['steps']['look'].get('objective_failure')
+            failure = failure or str(rec['steps']['look'].get('verdict'))
+            if draw == 1:                   # one more G before the weaker quick N
+                rec['next'].append(HINT)
+                return request_redraw('REDRAW_G: ' + failure)
+            return deliver_quick_n('look candidate: ' + failure)
         if trial['verdict'] in ('TOO_DARK', 'KEEP_SHOWS'):
             Path(out).unlink(missing_ok=True)
             why = 'G draft too dark' if trial['verdict'] == 'TOO_DARK' else 'a kept text or person would show as pasted'

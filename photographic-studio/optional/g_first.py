@@ -257,8 +257,11 @@ def resolve_ghost_limit(params, cli_value=None):
 
 def run(source, generated, params, output, genre=None, *, confidence_fallback_area=None,
         darkening_thresholds=(None, None), skip_reason=None, ghost_residual_limit_cli=None,
-        direct=True, draw=1):
+        direct=True, draw=1, checks_only=False):
     """Process a registered G draft. Only the first draft can request a redraw.
+
+    checks_only: stop once the draft is known to show the same scene at the same time of day (verdict G_USABLE); the
+    pipeline then delivers the photo's own pixels (look_route.py, subject_light.py).
 
     A repeat of time shift or clipping is a hard failure on draw 2. The pipeline
     handles delivery without reusing its light or colour. Sentinels, drift and
@@ -306,12 +309,12 @@ def run(source, generated, params, output, genre=None, *, confidence_fallback_ar
             steps['next'].append(hint)
             return {'tool': 'g_first.py', 'steps': {'g_first': steps}, 'verdict': verdict,
                     'next': steps['next'], 'output': None}
-        verdict = f'FALLBACK: {reason}' if reason else 'CHECKED_G_DIRECT' if objective_only else 'DELIVER_G_DIRECT'
+        verdict = f'FALLBACK: {reason}' if reason else 'G_USABLE' if checks_only else 'CHECKED_G_DIRECT' if objective_only else 'DELIVER_G_DIRECT'
         steps['verdict'] = verdict
         if reason:
             steps['next'].append(QUICK_N)
         return {'tool': 'g_first.py', 'steps': {'g_first': steps}, 'verdict': verdict,
-                'next': steps['next'], 'output': None if reason or objective_only else str(output)}
+                'next': steps['next'], 'output': None if reason or objective_only or checks_only else str(output)}
 
     if steps['museum_gate'] != 'pass':
         return finish('museum without keep')
@@ -352,6 +355,13 @@ def run(source, generated, params, output, genre=None, *, confidence_fallback_ar
         report['verdict'] = report['verdict'].replace(
             ' | FLAGS: ASPECT_CHANGED: check by eye that nothing important was cut or stretched', '')
         report['aspect_note'] = 'G drawn at another aspect; registered onto the original - not a problem'
+
+    if checks_only:
+        if not scene_ok:
+            return finish('precheck: scene correspondence')
+        shift = redraw_checks.time_shift(srgb_to_lab(original), srgb_to_lab(aligned), coverage, genre)
+        steps['redraw_checks'] = {'time_shift': shift}
+        return confirm_objective_failure(shift['reason']) if shift['reason'] else finish()
 
     with tempfile.TemporaryDirectory() as folder_name:
         folder = Path(folder_name)
