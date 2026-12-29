@@ -2,7 +2,7 @@
 import numpy as np
 
 from look_transfer import cv2
-from ps_common import blur, sky_mask, srgb_to_lab
+from ps_common import blur, once, sky_mask, srgb_to_lab
 
 SKY_MIN_SHARE = 0.10
 BLUE_MIN_SHARE = 0.05
@@ -42,7 +42,7 @@ def keep_edges(source, final, regions, plain=None):
     plain: the same photo without any box treatment. Then only what the boxes themselves did counts, and no treatment reads
     exactly 0, so seamless.LIMIT applies."""
     smooth = lambda x: np.stack([blur(x[..., c], 2) for c in range(3)], -1)
-    photo = smooth(srgb_to_lab(source))
+    photo, = once('keep_edges', lambda x: (smooth(srgb_to_lab(x)),), source)     # the same photo up to three times
     change = smooth(srgb_to_lab(final)) - (photo if plain is None else smooth(srgb_to_lab(plain)))
     h, w = photo.shape[:2]
     report = []

@@ -356,8 +356,8 @@ def run(source, generated, params, output, genre=None, *, confidence_fallback_ar
     with tempfile.TemporaryDirectory() as folder_name:
         folder = Path(folder_name)
         source_grid, current = folder / 'source.png', folder / 'aligned.png'
-        save_png(original, source_grid)
-        save_png(aligned, current)
+        save_png(original, source_grid, working=True)
+        save_png(aligned, current, working=True)
         precheck['physics_g'] = {'serious': None, 'hints': None, 'verdict': 'SKIPPED_G_DIRECT'}
         lab_source, lab_g = srgb_to_lab(original), srgb_to_lab(load_rgb(current))
         boxes = pixel_boxes(regions, original.shape)
@@ -392,7 +392,7 @@ def run(source, generated, params, output, genre=None, *, confidence_fallback_ar
             steps['own_colour'] = {'changed_area': round(area, 4)}
             if area:
                 current = folder / 'held.png'
-                save_png(np.clip(to_srgb(lab_to_lin(held)), 0, 1), current)
+                save_png(np.clip(to_srgb(lab_to_lin(held)), 0, 1), current, working=True)
         restored = folder / 'restored.png'
         steps['restore'] = restore_details(source_grid, current, restored, folder, regions, boxes, genre,
                                            check=not (objective_only or steps['too_dark']['too_dark']))    # not delivered then
@@ -438,8 +438,8 @@ def run(source, generated, params, output, genre=None, *, confidence_fallback_ar
                 height, width = mask.shape
                 if (left, top, right, bottom) != (0, 0, width, height):
                     trimmed_edge, source_edge = folder / 'edge.png', folder / 'source_edge.png'
-                    save_png(image[top:bottom, left:right], trimmed_edge)
-                    save_png(load_rgb(source_grid)[top:bottom, left:right], source_edge)
+                    save_png(image[top:bottom, left:right], trimmed_edge, working=True)
+                    save_png(load_rgb(source_grid)[top:bottom, left:right], source_edge, working=True)
                     current, source_grid = trimmed_edge, source_edge
                 steps['edge_trim'] = {'px_trimmed_left_top_right_bottom': [left, top, width - right, height - bottom],
                                       'area_retained': round((right - left) * (bottom - top) / (width * height), 4)}

@@ -14,7 +14,8 @@ from pathlib import Path
 
 ENGINE_DIR = Path(__file__).resolve().parent.parent
 REPO_DIR = ENGINE_DIR.parent
-DEFAULT_TOOLS = REPO_DIR / 'legacy' / 'v1.4' / 'optional'   # v1.6.2: the engine runs the v1.4 route, archived here
+DEFAULT_TOOLS = REPO_DIR / 'photographic-studio' / 'optional'      # v3.0.0: the installed skill's own tools
+ARCHIVE = REPO_DIR / 'legacy' / 'v1.4' / 'optional'                # full_res.py only
 
 
 @dataclass
@@ -32,10 +33,11 @@ class EngineConfig:
     vision: ProviderConfig = field(default_factory=lambda: ProviderConfig(name='openai'))
     editor: ProviderConfig = field(default_factory=lambda: ProviderConfig(name='openai'))
     tools_dir: Path = DEFAULT_TOOLS
+    archive_dir: Path = ARCHIVE
     work_size: int = 1536          # long edge the pipeline works at
     g_max_calls: int = 2
     timeout_s: int = 180
-    replay_dir: str = ''           # for name == 'replay': a fixture folder with params.json, g.png, receipt.json
+    replay_dir: str = ''           # for name == 'replay': a fixture folder with params.json and g.png
 
 
 ENV_KEYS = {'openai': 'OPENAI_API_KEY', 'gemini': 'GEMINI_API_KEY'}

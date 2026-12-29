@@ -147,7 +147,7 @@ def test_visible_patch_is_not_delivered(monkeypatch, tmp_path):
     box = [.05, .05, .35, .30]
     real = look_finish.finish
 
-    def old(original, g, looked, boxes=()):
+    def old(original, g, looked, boxes=(), pictures=None):
         out, report = real(original, g, looked, ())
         h, w = out.shape[:2]
         lab = srgb_to_lab(out)
@@ -230,3 +230,27 @@ def test_unknown_commit_is_said_not_guessed(tmp_path):
     git(tmp_path / 'other', 'add', '-A')
     git(tmp_path / 'other', 'commit', '--quiet', '-m', 'mine')
     assert quick(folder, tmp_path)['summary']['commit'] == 'unknown'
+
+
+def test_the_note_about_quick_n_goes_when_the_look_route_delivers(tmp_path, monkeypatch):
+    """v1.6.9: a phone receipt said "delivered by quick N" although the original's pixels with G's light were delivered."""
+    import json
+    import sys
+
+    import g_first
+    import look_route
+    import pipeline
+    note = [g_first.QUICK_N]
+    steps = {'g_first': {'verdict': 'FALLBACK: cannot align', 'next': note}}
+    monkeypatch.setattr(g_first, 'run', lambda *a, **k: {'verdict': 'FALLBACK: cannot align', 'steps': steps, 'next': note})
+    monkeypatch.setattr(look_route, 'triggers', lambda *a: {'straight_to_look': False})
+    monkeypatch.setattr(look_route, 'run', lambda *a, **k: {'verdict': 'DELIVER_LOOK'})
+    for name in ('photo.png', 'g.png', 'out.png'):
+        (tmp_path / name).write_bytes(name.encode())
+    (tmp_path / 'p.json').write_text('{}')
+    monkeypatch.setattr(sys, 'argv', ['pipeline.py', *(str(tmp_path / n) for n in ('photo.png', 'g.png', 'p.json', 'out.png', 'r.json')),
+                                      '--g-direct', '--g-draw=2'])
+    pipeline.main()
+    receipt = json.loads((tmp_path / 'r.json').read_text(encoding='utf-8'))
+    assert receipt['verdict'].startswith('DELIVER_LOOK')
+    assert receipt['next'] == [] and receipt['steps']['g_first']['next'] == []

@@ -5,6 +5,7 @@ import pytest
 
 from conftest import PKG, ROOT
 from test_v167 import baseline_v167  # noqa: F401  (fixture)
+from test_v169_docs import CHANGED_PAGES, before_v169
 
 SOURCES = [
     '这张由 AI 重画，招牌和行人用回了原片。',
@@ -118,7 +119,7 @@ def test_old_delivery_wording_is_gone():
 
 def test_reading_prompt_crop_and_redraw_rules_match_v167(baseline_v167):  # noqa: F811
     old_package = baseline_v167.parents[1]
-    new, old = text('SKILL.md'), text('SKILL.md', old_package)
+    new, old = before_v169(text('SKILL.md')), text('SKILL.md', old_package)    # v1.6.9 changes both on purpose
     part = lambda page: page[page.index('## 3. “修”'):page.index('**第 5 步 交付**')]
     read = part(new).replace('回执标签为 `', '标签写 `')
     for added in ADDED:                                   # the only additions, agreed in the 2026-12-26 design
@@ -128,15 +129,12 @@ def test_reading_prompt_crop_and_redraw_rules_match_v167(baseline_v167):  # noqa
     prompt = lambda page: re.search(r'  ```\n(  Edit the provided photo.*?)  ```\n', page, re.S).group(1)
     assert prompt(new) == prompt(old)
 
-    outside = lambda page: re.sub(r'(## 4\. 交付时说什么\n).*?(?=## 5\. )', r'\1', page, flags=re.S)
-    assert outside(text('references/story_style.md')) == outside(text('references/story_style.md', old_package))
-    changed = {'references/story_style.md', 'references/delivery.md', 'references/capability_tiers.md'}
+    changed = {'references/delivery.md', 'references/capability_tiers.md', *CHANGED_PAGES}
     for page in (old_package / 'references').rglob('*.md'):
         name = page.relative_to(old_package).as_posix()
         if name not in changed:
             assert text(name) == page.read_text(encoding='utf-8'), name
-    for name in ('reframe.py', 'check_g_output.py'):
-        assert (PKG / 'optional' / name).read_bytes() == (old_package / 'optional' / name).read_bytes()
+    assert (PKG / 'optional' / 'check_g_output.py').read_bytes() == (old_package / 'optional' / 'check_g_output.py').read_bytes()
 
 
 START = {

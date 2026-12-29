@@ -290,6 +290,11 @@ def _refine(S, G0, T, sw, sh, grid=5):
 
 
 def register(src, g, long_edge=640):
+    from ps_common import once
+    return once(f'cvlite.register {long_edge}', lambda a, b: _register(a, b, long_edge), src, g)
+
+
+def _register(src, g, long_edge):
     """Align G to the source photo: G is first brought to the source's size (hosts often return a slightly different
     size), then a small scale search (0.92..1.08) with FFT phase correlation for the shift. Returns (H, score, ncc):
     H maps source pixels to G pixels (as look_transfer.register's ORB homography does), ncc is the high-pass

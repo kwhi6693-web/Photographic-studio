@@ -3,7 +3,7 @@ name: photographic-studio
 description: 独立的非人像摄影后期工作流，面向任何能看图的 agent。用户发来一张或多张照片并要求修图（例如“修”“修一下这张”“修成成片”）时使用，适用于建筑、街景、风光、园林、夜景、室内、静物、展品等非人像照片。大模型读片、写导演单、定构图，宿主的图像编辑工具出片，确定性工具贴回关键细节、裁切、保护高光、拦下硬故障，直接交付一张成片；按宿主实际具备的工具分级执行。
 ---
 
-# Photographic Studio v1.6.8
+# Photographic Studio v1.6.9
 
 用户发来照片、说一句“修”，就得到一张成片：**有明显的摄影表现力、仍然像原片、符合真实的光、看不出 AI 痕迹**。表现力第一，其余三条同时成立。
 
@@ -25,7 +25,7 @@ description: 独立的非人像摄影后期工作流，面向任何能看图的 
 
 **第 1 步 读片，写进参数文件和一行记录**
 
-1. **读片**（v1.6.1，找回 v1.4.1 的读片深度）：读三份参考——所属题材的**一页** `references/genres/`（园林、建筑、室内、风光、夜景、静物、街头选一页）、`references/story_style.md` 第 1–2 节（看点、主角、风格方向表）、`references/craft_reading.md`（光、色、影调、引导、空间）。这三份里提到的 `clarity`、`regions`、“局部反差带出纹理”、N 参数等属于旧路线，**忽略**；动作仍然只写光和色。读完写三样：这张照片**最值钱的一点**（要放大）、**最大的一个毛病**（要修）、**绝不能丢的气质**（要保）。
+1. **读片**（v1.6.1，找回 v1.4.1 的读片深度）：读三份参考——所属题材的**一页** `references/genres/`（园林、建筑、室内、风光、夜景、静物、街头选一页）、`references/story_style.md` 第 1–2 节（看点、主角、风格方向表）、`references/craft_reading.md`（光、色、影调、引导、空间）。读完写三样：这张照片**最值钱的一点**（要放大）、**最大的一个毛病**（要修）、**绝不能丢的气质**（要保）。
    **导演单**：一句“看点｜风格”（看点不只是叙事，还有几何、光影、色彩、质感、氛围；风格取 story_style 风格方向表里的一种），点出**主角**，再写 **2–4 个具体的提升动作**，每个说清对谁、往哪个方向。写进提示词时，把风格方向翻成表里对应的具体光色手段，并点出主角（例：`Warm late-afternoon documentary mood: keep the low sun and long shadows, keep the warm light on the old shopfronts, the street as the subject`）。
    - **第 1 个固定写主光**：光聚到主角上，四周和暗部保持原片的暗，或者更暗。英文按原片的光二选一：有方向光（晴天、斜阳、灯光）写 `let the existing side light gather on <主角>, the corners and the foreground falling into shade`；阴天、雨雾、平光写 `no spotlight: the frame edges and the foreground fall a little darker so <主角> stands out in the soft light`。不要把阴天片写成侧光。
    - 其余 1–3 个按需要选：分离（主体与背景拉开明暗或冷暖）；色彩（理顺主色、压住抢眼的杂色、受光面暖、阴影偏冷）；纵深与氛围（远景更通透或更有雾感，天空从上往下自然加深）。

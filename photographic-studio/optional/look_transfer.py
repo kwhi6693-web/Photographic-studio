@@ -33,7 +33,7 @@ try:
 except ImportError:   # v1.2.9: no OpenCV on the host - numpy + Pillow stand-in
     sys.path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__))); import cvlite as cv2
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from ps_common import load_rgb, save_png, to_linear, to_srgb, lin_to_lab, lab_to_lin, box, blur, structure_corr, sha256, sky_mask, sky_surfaces
+from ps_common import load_rgb, once, save_png, share_out, to_linear, to_srgb, lin_to_lab, lab_to_lin, box, blur, structure_corr, sha256, sky_mask, sky_surfaces
 
 NL, NA, NB = 21, 17, 17
 AB = 90.0
@@ -165,6 +165,10 @@ def sky_delta(lab, delta, sky):
 
 
 def register(src, g):
+    return once('look_transfer.register', _register, src, g)
+
+
+def _register(src, g):
     hs, ws = src.shape[:2]; hg, wg = g.shape[:2]
     if getattr(cv2, 'LITE', False):
         # v1.2.9: no OpenCV - scale search + phase correlation (cvlite.register); the inlier number is on the ORB scale
@@ -191,9 +195,9 @@ def lut_index(lab):
 def fit_lut(labS, D, valid):
     li, ai, bi = lut_index(labS[valid]); d = D[valid]
     idx = (np.rint(li).astype(int), np.rint(ai).astype(int), np.rint(bi).astype(int))
-    sums = np.zeros((NL, NA, NB, 3), np.float64); cnt = np.zeros((NL, NA, NB), np.float64)
+    sums = np.zeros((NL, NA, NB, D.shape[-1]), np.float64); cnt = np.zeros((NL, NA, NB), np.float64)
     np.add.at(cnt, idx, 1.0)
-    for k in range(3): np.add.at(sums[..., k], idx, d[:, k])
+    for k in range(D.shape[-1]): np.add.at(sums[..., k], idx, d[:, k])
     def smooth(x):
         for ax in range(3):
             for _ in range(2):
@@ -209,16 +213,29 @@ def fit_lut(labS, D, valid):
 
 
 def apply_lut(lut, lab):
-    li, ai, bi = lut_index(lab)
-    l0, a0, b0 = np.floor(li).astype(int), np.floor(ai).astype(int), np.floor(bi).astype(int)
-    l1, a1, b1 = np.minimum(l0 + 1, NL - 1), np.minimum(a0 + 1, NA - 1), np.minimum(b0 + 1, NB - 1)
-    fl, fa, fb = (li - l0)[..., None], (ai - a0)[..., None], (bi - b0)[..., None]
-    out = 0
-    for L_, wl in ((l0, 1 - fl), (l1, fl)):
-        for A_, wa in ((a0, 1 - fa), (a1, fa)):
-            for B_, wb in ((b0, 1 - fb), (b1, fb)):
-                out = out + lut[L_, A_, B_] * (wl * wa * wb)
-    return out.astype(np.float32)
+    """The table read between its entries for every pixel. v1.6.9: in strips and with flat indexes, the same result in a
+    fraction of the time and the memory."""
+    lut = np.asarray(lut)
+    table, out = lut.reshape(-1, lut.shape[-1]), np.empty((*lab.shape[:-1], lut.shape[-1]), np.float32)
+
+    def rows(start, stop):
+        for s in range(start, stop, 64):
+            strip(slice(s, min(s + 64, stop)))
+
+    def strip(part):
+        li, ai, bi = lut_index(lab[part])
+        l0, a0, b0 = np.floor(li).astype(int), np.floor(ai).astype(int), np.floor(bi).astype(int)
+        l1, a1, b1 = np.minimum(l0 + 1, NL - 1), np.minimum(a0 + 1, NA - 1), np.minimum(b0 + 1, NB - 1)
+        fl, fa, fb = li - l0, ai - a0, bi - b0
+        total = 0
+        for L_, wl in ((l0, 1 - fl), (l1, fl)):
+            for A_, wa in ((a0, 1 - fa), (a1, fa)):
+                row, weight = (L_ * NA + A_) * NB, wl * wa
+                for B_, wb in ((b0, 1 - fb), (b1, fb)):
+                    total = total + table.take(row + B_, 0) * (weight * wb)[..., None]
+        out[part] = total
+    share_out(rows, len(lab), lab.size)
+    return out
 
 
 def guided_coeffs(I, p, w, r, eps):
@@ -250,7 +267,7 @@ def main():
     strength = min(max(opt.get('--strength', 1.0), 0), 1); local = min(max(opt.get('--local', 1.0), 0), 1)
     src, g = load_rgb(src_p), load_rgb(g_p)
     hs, ws = src.shape[:2]; hg, wg = g.shape[:2]
-    rec = {'tool': 'look_transfer.py v1.6.7 (deterministic; output pixels are the source photo, re-toned)',
+    rec = {'tool': 'look_transfer.py v1.6.9 (deterministic; output pixels are the source photo, re-toned)',
            'source': {'file': Path(src_p).name, 'sha256': sha256(src_p), 'size': [ws, hs]}, 'g': {'file': Path(g_p).name, 'sha256': sha256(g_p), 'size': [wg, hg]},
            'params': {'strength': strength, 'local': local}, 'flags': [], 'stop_reasons': []}
     H, inl = register(src, g); rec['registration_inliers'] = inl

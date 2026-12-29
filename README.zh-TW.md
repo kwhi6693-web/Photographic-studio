@@ -87,12 +87,12 @@ Photographic Studio 介於兩者之間：**一句話，一張成片**。它先�
 <details>
 <summary>展開引擎示例（開發者）</summary>
 
-**在命令列裡（引擎，原型）**——輸入：一個照片檔案。輸出：一個資料夾，裡面有 `final.png`（照片大於工作尺寸時為 `final_full.jpg`）、記錄每一步耗時和估算模型費用的 `receipt.json`，以及中間檔案。下面是一次真實執行（重放一張已記錄的博物館照片）：
+**在命令列裡（引擎，原型）**——輸入：一個照片檔案。輸出：一個資料夾，裡面有 `final.png`（照片大於工作尺寸、而且細節來自原片時，為原尺寸的 `final_full.jpg`）、記錄每一步耗時和估算模型費用的 `receipt.json`，以及中間檔案。下面是一次真實執行（重放一張已記錄的宮殿屋脊照片）：
 
 ```text
 $ python -m studio_engine.cli run original.jpeg out/
-{ "status": "done", "final": "out/final.png", "route": "museum_strength", "seconds": 66.7, "cost_usd": 0.0 }
-steps: measure 1.3 s · brief · G · finish 26.0 s · settle 33.4 s · n_trim 0.3 s
+{ "status": "done", "final": "out/final.png", "route": "G 直出 + 细节贴回", "seconds": 6.5, "cost_usd": 0.0 }
+steps: brief · G · draw 1 6.5 s
 ```
 
 （這裡 `cost_usd` 為 0，是因為重放模式不發出付費呼叫；接上真實模型 API 後，回執裡會顯示估算費用。）
@@ -115,7 +115,7 @@ steps: measure 1.3 s · brief · G · finish 26.0 s · settle 33.4 s · n_trim 0
 | **能力分級** | 你的 agent 不能改圖或不能執行 Python 時，skill 怎麼做（T1–T4，見下文） |
 | **引擎** | 同一套流程寫成的 Python 程式，用你自己的金鑰呼叫模型 API（面向開發者） |
 | **重放** | 引擎的一種測試模式：用記錄下來的真實執行結果代替付費模型呼叫 |
-| **路線** | （引擎）自動重做階梯裡最終出片的是哪一級，例如 `default`（預設）、`museum_strength`（博物館展品加強主角）、`n_direct`（N 直出） |
+| **路線** | （引擎）這張照片是怎麼出來的，說法和 Skill 的回執一樣：`G 直出 + 细节贴回`、`原片像素 + G 光色` 或 `N 直出` |
 
 ---
 
@@ -175,7 +175,7 @@ Photographic Studio 有**兩種獨立的用法**，下載的東西不同，要�
 
 | | 方式一 · Skill | 方式二 · 引擎 |
 |---|---|---|
-| 下載什麼 | [photographic-studio.zip](https://github.com/kwhi6693-web/Photographic-studio/releases/latest/download/photographic-studio.zip) | 整個倉庫（`engine/` 目錄，加上它預設使用的歸檔工具 `legacy/v1.4/optional/`） |
+| 下載什麼 | [photographic-studio.zip](https://github.com/kwhi6693-web/Photographic-studio/releases/latest/download/photographic-studio.zip) | 整個倉庫（`engine/` 目錄直接使用 `photographic-studio/` 裡 Skill 自己的工具） |
 | 適合誰 | 有具備生圖能力的大模型 agent 的任何人 | 開發者；未來 App 的後端 |
 | API 金鑰 | **不需要** | **需要**——你自己的 OpenAI 或 Gemini 金鑰 |
 | AI 的費用誰付 | 照常包含在你的 agent 訂閱裡 | 你自己，按用量從你的 API 帳戶扣 |
@@ -289,13 +289,13 @@ AI 應用要能看圖、能改圖，最好還能執行程式碼（Python）。�
 
 **在 iPhone 上怎麼存圖？** 在測試用的 iPhone app 裡：成片是 .jpg 連結，點開先儲存到「檔案」，再在「檔案」裡打開 → **分享 → 儲存影像**，就存進了相簿。
 
-**修一張要多久？** 主要取決於你的 agent 的影像模型出一版草稿要多久；本專案自己的工具幾秒鐘就跑完。引擎的目標是每張 2 分鐘以內。
+**修一張要多久？** 主要取決於你的 agent 的影像模型出一版草稿要多久；本專案自己的工具在手機實測裡每張用 12–88 秒（ChatGPT，4 張照片，v1.6.9），4 張合計比 v1.6.8 少約兩成，成片完全相同。引擎的目標是每張 2 分鐘以內。
 
 **能一次發好幾張嗎？** 能。它會逐張處理，每張交一張成片。走主線（T1）時還會先核對張數、最後核對有沒有漏掉；有交付不了的會直接說明。
 
 **能修人像嗎？** 不能。以人為主角的照片不在處理範圍內。
 
-**會改動照片裡的內容嗎？** 目標是不增刪任何東西，也從不擴展畫面（可以拉直、透視矯正或按審美裁切）。能執行程式碼時，要保護的文字、招牌、人物和展品會用回原片；其他地方由 AI 重畫時，仍可能有小出入。不能執行程式碼時（T3）沒有這一步，請你自己看一眼。
+**會改動照片裡的內容嗎？** 目標是不增刪任何東西，也從不擴展畫面（可以拉直、透視矯正或按審美裁切）。能執行程式碼時，要保護的文字、招牌、人物和展品會用回原片；其他地方由 AI 重畫時，仍可能有小出入，枝葉放大看會有 AI 味（已知問題）。不能執行程式碼時（T3）沒有這一步，請你自己看一眼。
 
 **不滿意怎麼辦？** 用幾個字說哪裡不對（「太暖了」「再通透一點」），它會改導演單重修。
 
@@ -309,12 +309,12 @@ AI 應用要能看圖、能改圖，最好還能執行程式碼（Python）。�
   <img src="docs/images/architecture.zh-TW.svg" alt="兩個入口——skill（在具備生圖能力的大模型 agent 裡執行）和引擎——以及各自使用的確定性工具" width="100%">
 </p>
 
-兩個入口。Skill 走目前路線，用 `photographic-studio/optional/` 裡的工具；引擎仍走早先的 v1.4 路線，用歸檔在 `legacy/v1.4/optional/` 裡的那份工具（這是它的預設工具路徑，見 `engine/studio_engine/config.py` 的 `DEFAULT_TOOLS`），還沒有遷到目前 Skill 路線。PR 更新或推送到 `main` 時，會自動執行有、無 OpenCV 兩套測試，兩邊都涵蓋。
+兩個入口。兩邊走同一條路線，用同一份工具（`photographic-studio/optional/`）；引擎的讀片規則和提示詞直接取自 Skill 的檔案，不會各寫各的。只有把修改帶回超大原圖的那一步還用歸檔裡的工具（`legacy/v1.4/optional/full_res.py`）。PR 更新或推送到 `main` 時，會自動執行有、無 OpenCV 兩套測試，兩邊都涵蓋。
 
 | | Skill 版（在生圖大模型 agent 裡，`photographic-studio/`） | 引擎（`engine/`） |
 |---|---|---|
 | 狀態 | 日常在用 | 原型，等 API 金鑰 |
-| 出片路線 | 最新版：G 直出 + 細節貼回，或原片畫素 + G 光色 | 歸檔的 v1.4 路線（`legacy/v1.4/`） |
+| 出片路線 | 最新版：G 直出 + 細節貼回，或原片畫素 + G 光色 | 相同 |
 | 誰來執行步驟 | agent 讀 `SKILL.md` 自己執行 | 程式 |
 | G（影像模型） | 宿主內建的影像工具 | 影像編輯 API（OpenAI / Gemini，在 `config.toml` 裡設定） |
 | 適合 | 現在修圖 | 批次評測、全尺寸輸出、未來 App 的後端 |
@@ -342,7 +342,7 @@ photographic-studio/          ← skill 本體（安裝這個目錄）
 │   ├── batch_check.py        ← 批次時核對張數與交付
 │   └── to_jpeg.py            ← 能存進 iPhone 相簿的 .jpg 連結
 └── SHA256SUMS.txt
-legacy/v1.4/                  ← 歸檔的 v1.4 路線（引擎在用）
+legacy/v1.4/                  ← 歸檔的 v1.4 路線
 engine/                       ← 寫成程式的流程（原型）
 ├── studio_engine/            ← 流程 · 模型服務商 · 評測 · 命令列
 ├── service/app.py            ← 給未來 App 用的 HTTP 介面

@@ -1,153 +1,126 @@
-"""Prompts: the director brief the vision model writes, and the G prompt built from it.
-Condensed from photographic-studio/references (director_brief.md, g_prompt_template.md, physics.md, intensity.md).
-"""
+"""What the two models are told. Nothing is written twice: the reading rules, the G prompt and its extra sentences are taken
+from the installed skill (photographic-studio/SKILL.md and references/), so the engine always says what the skill says.
+A sentence that can no longer be found there raises PromptError instead of being left out."""
 from __future__ import annotations
 
-import json
+import re
+from functools import lru_cache
+from pathlib import Path
 
-GENRES = ('day', 'night', 'museum', 'lowcolour', 'interior', 'portrait', 'other')
-
-BRIEF_SYSTEM = """You are the retoucher's eye of Photographic Studio. Read ONE photo (not a portrait) and write its post-processing brief.
-Goal: one finished photo that is clearly better yet still the same photo: real light, believable colour, no AI look.
-Rules:
-- Follow real light physics: keep the light direction and time of day; shadows stay darker and cooler than lit areas; never add a light source or a glow around the subject; dark backgrounds stay dark and clean.
-- Parameters come only from THIS photo's problems (v1.0.9). First list the problems the photo really has, each with what you see and a measurement as evidence (e.g. haze over water and walls even when black window frames make the dynamic range wide; blown highlights; washed sky; flat colour), and what is already good and must not change. Every parameter must serve one listed problem, sized to how bad it is; a parameter no problem asks for stays 0. If the light is already good, only refine lightly: do not brighten, do not add colour. There is no default parameter set.
-- The subject is lifted by quieting its surroundings, not by inventing light on it.
-- moves (v1.2.0, required, 2-3): the improvement moves that make THIS photo better, each on one area (sky, subject, water, foreground...) and visible at normal viewing - what a professional retoucher would do to bring out the point of interest. A photo with no defect still gets moves; "the light is already good" is not a reason to leave it as it is. Each move: what, look (light+ light- colour+ colour- warm+ warm- contrast+), shape (gradient from top/bottom/left/right with end 0..1, or rect/ellipse with box fractions), on_structure true when the area around the subject is smooth sky, haze or a plain wall, and lift (-8..8 L), sat (0.8..1.4), warm (-4..4), clarity (0..0.35); neutral values (0, 1, 0, 0) for what the move does not use.
-- keep (the text) lists only key facts that must not change: text, people, structure, signature colours - never whole areas the moves are meant to improve.
-- light_already_good: informational only (v1.2.1: the image model is always called); it never means "edit lightly".
-- keep_regions (v1.1.0): the areas whose colour must not change (a sign, a label, coloured glass, a painted surface, a wall whose colour is the point) or whose content the image model must not repaint, each as a box in fractions of the frame. mode "colour" keeps the original colour and lets the brightness follow the edit; mode "content" keeps the original's own detail and colour and takes only the large-scale light. Empty if nothing needs it; at most 6.
-- If people's faces/bodies are the main subject, set portrait=true (the service does not retouch portraits).
-Return ONLY JSON matching the schema. Use the measurements as evidence; trust your eyes when they disagree."""
-
-BRIEF_SCHEMA = {
-    'type': 'object', 'additionalProperties': False,
-    'required': ['story', 'subject', 'genre', 'portrait', 'diagnoses', 'moves', 'keep', 'keep_regions', 'light_already_good', 'g_intent', 'params'],
-    'properties': {
-        'story': {'type': 'string', 'description': 'one line: the point of interest (a story is only one kind; also geometry/order, light, colour, texture, mood, space, minimalism) and the style direction'},
-        'subject': {'type': 'string', 'description': 'what the subject is and where it is in the frame'},
-        'genre': {'type': 'string', 'enum': list(GENRES)},
-        'portrait': {'type': 'boolean'},
-        'diagnoses': {'type': 'array', 'description': 'v1.0.9: the problems this photo really has (empty if none)',
-                      'items': {'type': 'object', 'additionalProperties': False, 'required': ['problem', 'evidence', 'params'],
-                                'properties': {'problem': {'type': 'string'}, 'evidence': {'type': 'string'},
-                                               'params': {'type': 'array', 'items': {'type': 'string'}, 'description': 'names of the params that fix it'}}}},
-        'keep': {'type': 'string', 'description': 'what is already good in this photo and must not change'},
-        'keep_regions': {'type': 'array', 'description': 'v1.1.0: regions that must not change (see the rules)',
-                         'items': {'type': 'object', 'additionalProperties': False, 'required': ['what', 'box', 'mode'],
-                                   'properties': {'what': {'type': 'string'},
-                                                  'box': {'type': 'array', 'items': {'type': 'number'}, 'description': '[x0, y0, x1, y1], fractions 0..1'},
-                                                  'mode': {'type': 'string', 'enum': ['colour', 'content']}}}},
-        'moves': {'type': 'array', 'description': 'v1.2.0: 2-3 visible improvement moves (see the rules)',
-                  'items': {'type': 'object', 'additionalProperties': False,
-                            'required': ['what', 'look', 'shape', 'box', 'from', 'end', 'on_structure', 'lift', 'sat', 'warm', 'clarity'],
-                            'properties': {'what': {'type': 'string'},
-                                           'look': {'type': 'string', 'enum': ['light+', 'light-', 'colour+', 'colour-', 'warm+', 'warm-', 'contrast+']},
-                                           'shape': {'type': 'string', 'enum': ['gradient', 'rect', 'ellipse']},
-                                           'box': {'type': 'array', 'items': {'type': 'number'}, 'description': '[x0, y0, x1, y1] fractions (rect/ellipse)'},
-                                           'from': {'type': 'string', 'enum': ['top', 'bottom', 'left', 'right']},
-                                           'end': {'type': 'number'}, 'on_structure': {'type': 'boolean'},
-                                           'lift': {'type': 'number'}, 'sat': {'type': 'number'}, 'warm': {'type': 'number'}, 'clarity': {'type': 'number'}}}},
-        'light_already_good': {'type': 'boolean', 'description': 'v1.2.1: informational only - the image model is always called; never means "edit lightly"'},
-        'g_intent': {'type': 'string', 'description': 'English, 2-3 concrete light-and-colour intents for the image model, no numbers'},
-        'params': {'type': 'object', 'additionalProperties': False,
-                   'required': ['exposure_ev', 'contrast', 'highlights', 'shadows', 'clarity', 'vibrance', 'saturation', 'levels_black'],
-                   'properties': {'exposure_ev': {'type': 'number'}, 'contrast': {'type': 'number'},
-                                  'saturation': {'type': 'number'}, 'levels_black': {'type': 'number'},
-                                  'highlights': {'type': 'number'}, 'shadows': {'type': 'number'},
-                                  'clarity': {'type': 'number'}, 'vibrance': {'type': 'number'}}},
-    },
-}
-
-# safe ranges for the N parameters the brief may set (grade.py units; n_grade.md)
-PARAM_RANGES = {'exposure_ev': (-0.4, 0.4), 'contrast': (-0.2, 0.25), 'highlights': (-15, 5),
-                'shadows': (-8, 12), 'clarity': (0.0, 0.25), 'vibrance': (-0.1, 0.4),
-                'saturation': (0.85, 1.15), 'levels_black': (0.0, 12.0)}   # v1.0.9: haze needs a black point
-NEUTRAL = {'saturation': 1.0}
-
-PHYSICS = ('Follow real light physics: keep the existing light direction and time of day, shadows stay darker and cooler '
-           'than sunlit areas, sky graded naturally, reflections dimmer than the objects, no added light sources, no halos. '
-           'Do not add a spotlight or a glow around the subject; dark backgrounds stay as dark and clean as in the source.')
-
-G_TEMPLATE = ('Edit the provided photo into a finished, professional-grade photograph with strong but natural photographic impact.\n'
-              'Image A is the direct source photo. Keep the same framing, viewpoint and layout of everything in the scene.\n'
-              'Make the light and colour work: {intent}.\n{physics}\n'
-              'Natural photographic rendering: rich but believable colour, real depth and local contrast, clean highlights, '
-              'shadows with detail. Keep the real glaze, glass and metal highlights and the existing light patches in the scene.\n'
-              'Do not create a poster, collage or graphic design. Do not add text.{extra}')
-
-# second G call after the first was rejected (v1.0.7): name what went wrong
-RETRY_HINTS = {
-    'scene': ' Keep exactly the same framing and every object in place; change only light and colour.',
-    'darkening_patch': ' Do not darken the scene or the sky; keep the existing light.',
-    'tone_order': ' Keep the brightness order of the scene: lit areas stay brighter than shade.',
-    'light_shade_sep': ' Keep the separation between sunlit areas and shade.',
-    'spotlight_glow': ' Do not add any glow or spotlight.',
-    'removed_light': ' Keep every real light patch and highlight of the source.',
-    'sky': ' Do not darken the sky.',
-}
+PACKAGE = Path(__file__).resolve().parents[2] / 'photographic-studio'
+GENRES = ('garden', 'architecture', 'interior', 'landscape', 'night', 'still_life', 'museum', 'street')
+FULL_FRAME = [0.0, 0.0, 1.0, 1.0]
 
 
-def brief_user_text(measure: dict) -> str:
-    keep = {k: measure.get(k) for k in ('size', 'tone', 'colour', 'color', 'sky', 'attention', 'layout') if k in measure}
-    return 'Measurements of the original (numbers only, they do not judge):\n' + json.dumps(keep, ensure_ascii=False)[:6000]
+class PromptError(RuntimeError):
+    """SKILL.md no longer holds a sentence the engine needs."""
 
 
-def clamp_brief(b: dict) -> dict:
-    b = dict(b)
-    p = dict(b.get('params') or {})
-    for k, (lo, hi) in PARAM_RANGES.items():
-        try:
-            p[k] = round(min(hi, max(lo, float(p.get(k, NEUTRAL.get(k, 0.0))))), 4)
-        except (TypeError, ValueError):
-            p[k] = NEUTRAL.get(k, 0.0)
-    lb = p.pop('levels_black', 0.0)   # grade.py takes the black point as levels.black
-    if lb: p['levels'] = {'black': lb}
-    b['params'] = p
-    b['diagnoses'] = list(b.get('diagnoses') or [])
-    keep = []   # v1.1.0: validated must-not-change regions; finish.py applies them through keep_regions.py
-    for r in list(b.get('keep_regions') or [])[:6]:
-        try:
-            x0, y0, x1, y1 = [min(1.0, max(0.0, float(v))) for v in r['box']]
-        except (KeyError, TypeError, ValueError):
-            continue
-        if x1 - x0 >= 0.01 and y1 - y0 >= 0.01:
-            keep.append({'what': str(r.get('what', ''))[:80], 'box': [x0, y0, x1, y1],
-                         'mode': 'content' if r.get('mode') == 'content' else 'colour'})
-    b['keep_regions'] = keep
-    mv_out = []   # v1.2.0: validated improvement moves; finish.py grades them and improve_check.py checks they show
-    LIM = {'lift': (-8.0, 8.0), 'sat': (0.8, 1.4), 'warm': (-4.0, 4.0), 'clarity': (0.0, 0.35)}
-    for mv in list(b.get('moves') or [])[:4]:
-        try:
-            shape = mv.get('shape') if mv.get('shape') in ('gradient', 'rect', 'ellipse') else 'rect'
-            q = {'what': str(mv.get('what', ''))[:80], 'look': str(mv.get('look', '')), 'shape': shape}
-            if shape == 'gradient':
-                q['from'] = mv.get('from') if mv.get('from') in ('top', 'bottom', 'left', 'right') else 'top'
-                q['end'] = min(1.0, max(0.05, float(mv.get('end', 0.5))))
-            else:
-                x0, y0, x1, y1 = [min(1.0, max(0.0, float(v))) for v in mv['box']]
-                if x1 - x0 < 0.02 or y1 - y0 < 0.02: continue
-                q['box'] = [x0, y0, x1, y1]; q['feather'] = 0.12
-            if mv.get('on_structure'): q['on_structure'] = True
-            for k, (lo, hi) in LIM.items():
-                v = float(mv.get(k, 1.0 if k == 'sat' else 0.0))
-                if v != (1.0 if k == 'sat' else 0.0): q[k] = min(hi, max(lo, v))
-        except (KeyError, TypeError, ValueError):
-            continue
-        mv_out.append(q)
-    b['moves'] = mv_out
-    if mv_out:
-        p['moves'] = mv_out
-    if keep:
-        p['keep'] = keep
-    b['light_already_good'] = bool(b.get('light_already_good'))
-    if b.get('genre') not in GENRES:
-        b['genre'] = 'other'
-    b['portrait'] = bool(b.get('portrait')) or b.get('genre') == 'portrait'
-    b['g_intent'] = str(b.get('g_intent') or 'shape the light on the subject and give the scene natural depth')[:600]
+@lru_cache(maxsize=None)
+def page(name: str, package: Path = PACKAGE) -> str:
+    return (Path(package) / name).read_text(encoding='utf-8')
+
+
+def between(text: str, start: str, end: str) -> str:
+    i = text.find(start)
+    j = text.find(end, i + 1)
+    if i < 0 or j < 0:
+        raise PromptError(f'SKILL.md: cannot find the part from {start!r} to {end!r}')
+    return text[i:j]
+
+
+def sentence(start: str, package: Path = PACKAGE) -> str:
+    """The sentence in `code marks` in SKILL.md that begins like this."""
+    m = re.search('`(' + re.escape(start) + '[^`]*)`', page('SKILL.md', package))
+    if not m:
+        raise PromptError(f'SKILL.md: no sentence begins with {start!r}')
+    return m.group(1)
+
+
+def template(package: Path = PACKAGE) -> str:
+    m = re.search(r'  ```\n(  Edit the provided photo.*?)  ```\n', page('SKILL.md', package), re.S)
+    if not m:
+        raise PromptError('SKILL.md: the G prompt was not found')
+    return re.sub('^  ', '', m.group(1), flags=re.M).strip()
+
+
+def brief_system(package: Path = PACKAGE) -> str:
+    step = between(page('SKILL.md', package), '**第 1 步 读片', '**第 2 步 核对框位')
+    style = between(page('references/story_style.md', package), '## 1.', '## 3.')
+    genres = '\n\n'.join(page(f'references/genres/{g}.md', package) for g in GENRES if g != 'museum')
+    return ('You are the reading eye of Photographic Studio. Read ONE photo and answer with JSON only, following step 1 of the '
+            'skill below. Instead of writing a params file and a record line, fill in the fields of the schema:\n'
+            '- portrait: true when a person is the main subject (this service does not retouch portraits).\n'
+            '- genre: museum for an exhibit in a showcase, otherwise the page that fits.\n'
+            '- light: "directional" for sun, low sun or lamps; "flat" for overcast, rain, mist or even light. It chooses the fixed '
+            'first move; do not repeat that move.\n'
+            '- subject: the subject in English, a few words. moves: the 1 to 3 further moves in English, light and colour only, '
+            'no numbers.\n'
+            '- mostly_dark, grey_sky, real_gloss: whether the conditions for the extra sentences of the prompt hold.\n'
+            '- keep: what must stay the original\'s own pixels, each with a tight box [left, top, right, bottom] in fractions 0-1.\n'
+            '- crop: rotate in degrees (0 = none) and box in fractions (0, 0, 1, 1 = no crop), with one line of reason.\n\n'
+            + step + '\n\n' + style + '\n\n' + page('references/craft_reading.md', package) + '\n\n' + genres)
+
+
+BRIEF_USER = 'Read this photo and return the JSON.'
+_BOX = {'type': 'array', 'items': {'type': 'number'}}
+_TEXT, _YES = {'type': 'string'}, {'type': 'boolean'}
+
+
+def _object(**fields):
+    return {'type': 'object', 'additionalProperties': False, 'required': list(fields), 'properties': fields}
+
+
+BRIEF_SCHEMA = _object(
+    portrait=_YES, genre={'type': 'string', 'enum': list(GENRES)}, light={'type': 'string', 'enum': ['directional', 'flat']},
+    point=_TEXT, style=_TEXT, subject=_TEXT, moves={'type': 'array', 'items': _TEXT},
+    mostly_dark=_YES, grey_sky=_YES, real_gloss=_YES,
+    keep={'type': 'array', 'items': _object(what=_TEXT, box=_BOX)},
+    crop=_object(rotate={'type': 'number'}, box=_BOX, reason=_TEXT))
+
+
+def _box(value):
+    try:
+        x0, y0, x1, y1 = (min(1.0, max(0.0, float(v))) for v in value)
+    except (TypeError, ValueError):
+        return None
+    return [round(v, 4) for v in (x0, y0, x1, y1)] if x1 - x0 >= 0.005 and y1 - y0 >= 0.005 else None
+
+
+def clean_brief(raw: dict) -> dict:
+    """Whatever the model answered, in a form the rest of the engine can rely on."""
+    b = {k: str(raw.get(k) or '')[:300] for k in ('point', 'style', 'subject')}
+    b.update({k: raw.get(k) is True for k in ('portrait', 'mostly_dark', 'grey_sky', 'real_gloss')})
+    b['genre'] = raw.get('genre') if raw.get('genre') in GENRES else 'landscape'
+    b['light'] = 'flat' if raw.get('light') == 'flat' else 'directional'
+    b['moves'] = [str(m).strip().rstrip('.')[:300] for m in list(raw.get('moves') or [])[:3] if str(m).strip()]
+    b['keep'] = [{'what': str(k.get('what') or '')[:80], 'box': box, 'mode': 'content'}
+                 for k in list(raw.get('keep') or []) if isinstance(k, dict) and (box := _box(k.get('box')))]
+    crop = raw.get('crop') if isinstance(raw.get('crop'), dict) else {}
+    try:
+        turn = round(min(5.0, max(-5.0, float(crop.get('rotate') or 0))), 2)
+    except (TypeError, ValueError):
+        turn = 0.0
+    b['reframe'], b['crop_reason'] = {}, str(crop.get('reason') or '')[:300]
+    if abs(turn) >= 0.1:
+        b['reframe']['rotate'] = turn
+    box = _box(crop.get('box'))
+    if box and box != FULL_FRAME:
+        b['reframe'].update(box=box, allow_aspect_change=True)
     return b
 
 
-def g_prompt(brief: dict, problems: list[str] | None = None) -> str:
-    extra = ''.join(RETRY_HINTS[p] for p in (problems or []) if p in RETRY_HINTS)
-    return G_TEMPLATE.format(intent=brief['g_intent'].rstrip('.'), physics=PHYSICS, extra=('\n' + extra.strip()) if extra else '')
+def g_prompt(brief: dict, package: Path = PACKAGE) -> str:
+    """The skill's own prompt with this photo's moves and the extra sentences whose condition holds."""
+    flat, subject = brief.get('light') == 'flat', brief.get('subject') or 'the subject'
+    first = sentence('no spotlight: the frame edges' if flat else 'let the existing side light gather on', package)
+    moves = '; '.join([first.replace('<主角>', subject), *brief.get('moves', [])])
+    text, count = re.subn(r'<第 1 步[^>]*>', lambda _: moves, template(package))
+    if count != 1:
+        raise PromptError('SKILL.md: the G prompt has no single place for the moves')
+    if brief.get('mostly_dark'):
+        text = text.replace('real depth and local contrast', 'real depth')
+    extra = [sentence(start, package) for wanted, start in (
+        (brief.get('grey_sky'), 'keep the overcast sky smooth'),
+        (brief.get('real_gloss'), 'keep the real glaze')) if wanted]
+    return '\n'.join([text, *(s[0].upper() + s[1:].rstrip('.') + '.' for s in extra)])

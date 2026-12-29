@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Photographic Studio v1.6.8 - pipeline: everything after the G call, in one command.
+"""Photographic Studio v1.6.9 - pipeline: everything after the G call, in one command.
 Usage: python3 pipeline.py SOURCE G_OUTPUT PARAMS_JSON OUT_PNG [RECEIPT_JSON] --g-direct [--g-draw=2 --g-prev=G1 --redraw-reason=code:REASON] [--genre=museum|night]
        python3 pipeline.py SOURCE SOURCE PARAMS_JSON OUT_PNG [RECEIPT_JSON] --quick-n
   SOURCE      the original photo;  G_OUTPUT  the host's generative edit (SOURCE / --no-g when there is no G)
@@ -35,11 +35,13 @@ v1.6.5 receipt summary: every receipt gets a "summary" block (added; no existing
 v1.6.6: pass genre to both look-route entries for night-aware transfer and enforce the shared crop limits.
 Deterministic; never asks; does not call G.
 """
-import json, re, subprocess, sys
+import contextlib, io, json, os, re, runpy, subprocess, sys, warnings
 from pathlib import Path
 
+from ps_common import WORKING_PNG
+
 HERE = Path(__file__).resolve().parent
-SKILL_VERSION = 'v1.6.8'
+SKILL_VERSION = 'v1.6.9'
 KNOWN_SWITCHES = {'--g-direct', '--quick-n', '--no-g'}
 KNOWN_OPTIONS = {'genre', 'g-draw', 'g-prev', 'redraw-reason', 'ghost-residual-limit'}
 LABELS = (('DELIVER_LOOK', '原片像素 + G 光色'), ('DELIVER_QUICK_N', 'N 直出'), ('DELIVER', 'G 直出 + 细节贴回'))
@@ -106,8 +108,31 @@ def summary(rec, src, out, mode, g_draw):
 
 
 def tool(name, *args):
-    """Run a tool as its own process, the same way ps_common.run_tool does, and return its JSON report (or the error).
+    """Run a tool and return its JSON report (or the error). v1.6.9: in this process, exactly as a script would run, so a
+    phone does not start Python and load numpy again for every step. If anything goes wrong there, as its own process.
     No -I: hosts often install OpenCV in the user's site-packages, which -I hides (2026-11-21: cv2 'missing' in ChatGPT)."""
+    argv, path, out = sys.argv, list(sys.path), io.StringIO()
+    before = os.environ.get(WORKING_PNG)
+    os.environ[WORKING_PNG] = '1'                                  # what a step writes here is read by the next one only
+    try:
+        sys.dont_write_bytecode = True                             # no __pycache__ in the package: its hash list stays exact
+        sys.argv = [str(HERE / name), *map(str, args)]
+        sys.path.insert(0, str(HERE))
+        try:
+            with contextlib.redirect_stdout(out), warnings.catch_warnings():
+                warnings.simplefilter('ignore')
+                runpy.run_path(str(HERE / name), run_name='__main__')
+        except SystemExit:
+            pass
+        return json.loads(out.getvalue())
+    except Exception:
+        pass
+    finally:
+        sys.argv, sys.path[:] = argv, path
+        if before is None:
+            del os.environ[WORKING_PNG]
+        else:
+            os.environ[WORKING_PNG] = before
     p = subprocess.run([sys.executable, '-B', str(HERE / name), *map(str, args)], capture_output=True, text=True)
     try:
         return json.loads(p.stdout)
@@ -208,6 +233,9 @@ def main():
             return None
         if used_draw is not None:
             steps['g_used_draw'] = used_draw
+        from g_first import QUICK_N
+        for notes in (rec['next'], rec['steps'].get('g_first', {}).get('next', [])):
+            notes[:] = [note for note in notes if note != QUICK_N]     # it was about to be quick N; now it is not
         rec['output'] = str(out)
         rec['verdict'] = f'DELIVER_LOOK ({reason})'
         return emit()

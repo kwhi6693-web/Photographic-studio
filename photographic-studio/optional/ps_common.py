@@ -2,6 +2,8 @@
 (v1.2.4: same results, the box filter falls back to numpy without it), so the measuring and grading tools still run
 on any agent that has Python."""
 import hashlib
+import os
+from functools import wraps
 from pathlib import Path
 import numpy as np
 from PIL import Image, ImageOps
@@ -256,14 +258,83 @@ def load_rgb(p):
     return np.asarray(im).astype(np.float32) / 255.0
 
 
-def save_png(a, p):
-    Image.fromarray(np.uint8(np.clip(np.rint(a * 255.0), 0, 255))).save(p)
+_KNOWN = {}
 
 
+def once(name, work, *pictures, most=4):
+    """v1.6.9: work(*pictures), but only once for the same pictures: up to five steps line up the same G draft with the same
+    photo. The pictures themselves are compared (a hash of every pixel), so a changed one is never mistaken for another."""
+    key = (name, *((x.shape, x.dtype.str, hashlib.blake2b(np.ascontiguousarray(x)).digest()) for x in pictures))
+    if key not in _KNOWN:
+        while len(_KNOWN) >= most:
+            del _KNOWN[next(iter(_KNOWN))]
+        _KNOWN[key] = work(*pictures)
+    matrix, *rest = _KNOWN[key]
+    return (None if matrix is None else matrix.copy(), *rest)
+
+
+WORKING_PNG = 'PS_WORKING_PNG'     # v1.6.9: set while one step hands a picture to the next (pipeline.tool)
+
+
+def png_level(working=False):
+    """v1.6.9: options for a PNG. A picture that only the next step reads is hardly compressed: the same pixels, about six
+    times faster to write. A picture for the user is compressed as before."""
+    return {'compress_level': 1} if working or os.environ.get(WORKING_PNG) else {}
+
+
+def save_png(a, p, working=False):
+    Image.fromarray(np.uint8(np.clip(np.rint(a * 255.0), 0, 255))).save(p, **png_level(working))
+
+
+def cores():
+    """v1.6.9: how many threads the colour and blur maths may use (PS_THREADS sets it by hand)"""
+    try:
+        wanted = int(os.environ.get('PS_THREADS') or 0)
+    except ValueError:
+        wanted = 0
+    available = len(os.sched_getaffinity(0)) if hasattr(os, 'sched_getaffinity') else os.cpu_count() or 1
+    return max(1, min(4, wanted or available))
+
+
+CORES, _POOL = cores(), None
+
+
+def share_out(work, length, pixels):
+    """v1.6.9: work(start, stop) for all of 0..length, large pictures in one piece per core. Every pixel is computed by the
+    same formula from the same neighbours either way, so the result does not depend on the number of cores."""
+    global _POOL
+    if CORES < 2 or pixels < 200_000 or length < CORES:
+        return work(0, length)
+    if _POOL is None:
+        from concurrent.futures import ThreadPoolExecutor
+        _POOL = ThreadPoolExecutor(CORES)
+    marks = [length * i // CORES for i in range(CORES + 1)]
+    for done in [_POOL.submit(work, *ends) for ends in zip(marks, marks[1:])]:
+        done.result()
+
+
+def pixelwise(formula):
+    """A colour formula that looks at one pixel at a time, spread over the cores."""
+    @wraps(formula)
+    def run(x):
+        x = np.asarray(x)
+        if x.ndim < 2 or CORES < 2 or x.size < 600_000:
+            return formula(x)
+        out = np.empty(x.shape, np.float32)
+
+        def rows(start, stop):
+            out[start:stop] = formula(x[start:stop])
+        share_out(rows, len(x), x.size)
+        return out
+    return run
+
+
+@pixelwise
 def to_linear(s):
     return np.where(s <= 0.04045, s / 12.92, ((s + 0.055) / 1.055) ** 2.4).astype(np.float32)
 
 
+@pixelwise
 def to_srgb(l):
     l = np.clip(l, 0, None)
     return np.where(l <= 0.0031308, l * 12.92, 1.055 * np.power(l, 1 / 2.4) - 0.055).astype(np.float32)
@@ -274,12 +345,14 @@ _MI = np.linalg.inv(_M).astype(np.float32)
 _WHITE = np.array([0.95047, 1.0, 1.08883], np.float32)
 
 
+@pixelwise
 def lin_to_lab(lin):
     xyz = lin @ _M.T / _WHITE
     f = np.where(xyz > 0.008856, np.cbrt(np.clip(xyz, 0, None)), 7.787 * xyz + 16 / 116)
     return np.stack([116 * f[..., 1] - 16, 500 * (f[..., 0] - f[..., 1]), 200 * (f[..., 1] - f[..., 2])], -1).astype(np.float32)
 
 
+@pixelwise
 def lab_to_lin(lab):
     fy = (lab[..., 0] + 16) / 116
     fx, fz = fy + lab[..., 1] / 500, fy - lab[..., 2] / 200
@@ -300,10 +373,25 @@ def box(x, r):
         return _cv2.blur(np.ascontiguousarray(x, np.float32), (2 * r + 1, 2 * r + 1), borderType=_cv2.BORDER_REFLECT_101)
     # v1.2.9: separable running sums (same result, about 30 % faster; this path is what a host without OpenCV runs)
     n = 2 * r + 1
-    c = np.cumsum(np.pad(np.asarray(x, np.float32), ((r + 1, r), (0, 0)), mode='reflect'), 0, dtype=np.float64)
-    y = c[n:] - c[:-n]
-    c = np.cumsum(np.pad(y, ((0, 0), (r + 1, r)), mode='reflect'), 1)
-    return ((c[:, n:] - c[:, :-n]) / (n * n)).astype(np.float32)
+    padded = np.pad(np.asarray(x, np.float32), ((r + 1, r), (0, 0)), mode='reflect')
+    h, w = x.shape
+    down, out = np.empty((h, w), np.float64), np.empty((h, w), np.float32)
+
+    def columns(start, stop):
+        if stop - start < 256:
+            c = np.cumsum(padded[:, start:stop], 0, dtype=np.float64)
+        else:                   # v1.6.9: the same sums added row by row, which goes through memory in order: half the time
+            c = padded[:, start:stop].astype(np.float64)
+            for i in range(1, len(c)):
+                np.add(c[i], c[i - 1], c[i])
+        np.subtract(c[n:], c[:-n], down[:, start:stop])
+
+    def rows(start, stop):
+        c = np.cumsum(np.pad(down[start:stop], ((0, 0), (r + 1, r)), mode='reflect'), 1)
+        out[start:stop] = (c[:, n:] - c[:, :-n]) / (n * n)
+    share_out(columns, w, h * w)
+    share_out(rows, h, h * w)
+    return out
 
 
 def blur(x, r):

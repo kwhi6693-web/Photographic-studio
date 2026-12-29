@@ -1,4 +1,5 @@
-"""Replay provider: answers from a recorded run (a folder with params.json, g.png and optionally receipt.json / brief.json),
+"""Replay provider: answers from a recorded run (a folder with params.json, g.png and optionally receipt.json / brief.json; g2.png, if any, is
+the second draw),
 so the whole pipeline can run offline, in tests and in CI, and reproduce a real agent run exactly."""
 from __future__ import annotations
 
@@ -25,11 +26,12 @@ class ReplayVision(VisionModel):
         if (self.dir / 'brief.json').exists():
             return json.loads((self.dir / 'brief.json').read_text(encoding='utf-8'))
         params = json.loads((self.dir / 'params.json').read_text(encoding='utf-8'))
-        genre = 'other'
-        if (self.dir / 'receipt.json').exists():
-            genre = json.loads((self.dir / 'receipt.json').read_text(encoding='utf-8')).get('genre') or 'other'
-        return {'story': 'replay', 'subject': 'replay', 'genre': 'museum' if genre == 'museum' else 'other',
-                'portrait': False, 'g_intent': 'replay', 'params': params, 'raw_params': True}
+        museum = (self.dir / 'receipt.json').exists() and json.loads(
+            (self.dir / 'receipt.json').read_text(encoding='utf-8')).get('genre') == 'museum'
+        # recorded before v1.6: the old keys (keep_regions, exposure ...) mean nothing to the present tools
+        keep = [k for k in params.get('keep') or [] if isinstance(k, dict)]
+        return {'recorded': True, 'genre': 'museum' if museum and keep else 'landscape', 'keep': keep,
+                'reframe': params.get('reframe') or {}, 'subject': 'the subject', 'light': 'directional', 'moves': []}
 
 
 class ReplayEditor(ImageEditor):
@@ -38,7 +40,7 @@ class ReplayEditor(ImageEditor):
 
     def edit(self, image_path, prompt, out_path):
         self.usage.calls += 1
-        gs = sorted(self.dir.glob('g*.png'))
-        src = self.dir / 'g.png' if (self.dir / 'g.png').exists() else gs[min(self.usage.calls - 1, len(gs) - 1)]
+        gs = sorted(self.dir.glob('g*.png'))                       # g.png or g1.png, then g2.png
+        src = gs[min(self.usage.calls - 1, len(gs) - 1)]
         shutil.copy(src, out_path)
         return out_path

@@ -29,6 +29,8 @@ try:
 except ImportError:   # v1.2.9: no OpenCV on the host - numpy + Pillow stand-in
     sys.path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__))); import cvlite as cv2
 from PIL import Image, ImageCms, ImageOps
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from ps_common import png_level  # noqa: E402
 
 SRGB = ImageCms.createProfile('sRGB')
 
@@ -104,8 +106,9 @@ def main():
     area = (Wo * Ho) / (W0 * H0)
     if min(Wo, Ho) < 900: warn.append(f'short edge {min(Wo, Ho)} px < 900: detail may look soft at full view; crop less if the subject allows')
     if abs(Wo / Ho - W0 / H0) > 0.01: warn.append('aspect changed from source')
-    Image.fromarray(np.ascontiguousarray(cur)).save(a.out, format='PNG', icc_profile=ImageCms.ImageCmsProfile(SRGB).tobytes())
-    log = {'tool': 'reframe.py (Photographic Studio v1.6.7)', 'source_sha256': sha256(a.inp), 'output_sha256': sha256(a.out),
+    Image.fromarray(np.ascontiguousarray(cur)).save(a.out, format='PNG', icc_profile=ImageCms.ImageCmsProfile(SRGB).tobytes(),
+                                                   **png_level())
+    log = {'tool': 'reframe.py (Photographic Studio v1.6.9)', 'source_sha256': sha256(a.inp), 'output_sha256': sha256(a.out),
            'source_size': [W0, H0], 'output_size': [Wo, Ho], 'params': params,
            'area_retained': round(area, 4), 'aspect_source': round(W0 / H0, 4), 'aspect_output': round(Wo / Ho, 4),
            'resampling': 'Lanczos (persp/rotate), integer crop', 'generative': False, 'warnings': warn}

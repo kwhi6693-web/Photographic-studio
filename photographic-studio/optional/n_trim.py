@@ -19,7 +19,7 @@ from PIL import Image
 import sys as _sys
 from pathlib import Path as _Path
 _sys.path.insert(0, str(_Path(__file__).resolve().parent))
-from ps_common import rgb2lab, lab2rgb   # v0.3.5: no scikit-image
+from ps_common import png_level, rgb2lab, lab2rgb   # v0.3.5: no scikit-image
 
 PARAMS = {
     'shoulder_L': 92.0, 'shoulder_room': 6.5,        # L* above 92 rolls off towards 98.5
@@ -71,7 +71,7 @@ def main():
     wk = np.clip((L - lo_) / (hi_ - lo_), 0, 1)[..., None]
     rgb = np.where(rgb > k, rgb + wk * ((k + s * (rgb - k)) - rgb), rgb)
     out8 = np.uint8(np.clip(np.rint(rgb * 255.0), 0, 255))
-    Image.fromarray(out8, mode='RGB').save(dst, format='PNG')
+    Image.fromarray(out8, mode='RGB').save(dst, format='PNG', **png_level())
     assert Image.open(dst).size == img.size, 'dimensions changed'
 
     act = rgb2lab(out8.astype(np.float64) / 255.0)
@@ -109,7 +109,7 @@ def main():
                    else 'FAIL: deliver the INPUT image',
         'environment': {'python': platform.python_version(), 'pillow': Image.__version__,
                         'numpy': np.__version__, 'opencv': getattr(cv2, '__version__', '?')},
-        'tool': 'n_trim.py v1.6.7 (highlight shoulder only)',
+        'tool': 'n_trim.py v1.6.9 (highlight shoulder only)',
     }
     text = json.dumps(report, ensure_ascii=False, indent=2)
     if receipt:

@@ -11,7 +11,7 @@ import time
 from PIL import Image
 
 from ..config import ProviderConfig
-from ..prompts import BRIEF_SCHEMA, BRIEF_SYSTEM
+from ..prompts import BRIEF_SCHEMA, brief_system
 from .base import ImageEditor, NotConfigured, ProviderError, Usage, VisionModel
 
 
@@ -57,7 +57,7 @@ class OpenAIVision(VisionModel):
         _need(self.cfg, 'vision')
         b64 = base64.b64encode(jpeg_bytes(image_path)).decode()
         body = {'model': self.cfg.model,
-                'input': [{'role': 'system', 'content': [{'type': 'input_text', 'text': BRIEF_SYSTEM}]},
+                'input': [{'role': 'system', 'content': [{'type': 'input_text', 'text': brief_system()}]},
                           {'role': 'user', 'content': [{'type': 'input_text', 'text': user_text},
                                                        {'type': 'input_image', 'image_url': f'data:image/jpeg;base64,{b64}'}]}],
                 'text': {'format': {'type': 'json_schema', 'name': 'brief', 'schema': BRIEF_SCHEMA, 'strict': True}}}
@@ -121,7 +121,7 @@ class GeminiVision(_Gemini, VisionModel):
 
     def brief(self, image_path, user_text):
         b64 = base64.b64encode(jpeg_bytes(image_path)).decode()
-        parts = self._call([{'text': BRIEF_SYSTEM + '\n\n' + user_text}, {'inline_data': {'mime_type': 'image/jpeg', 'data': b64}}],
+        parts = self._call([{'text': brief_system() + '\n\n' + user_text}, {'inline_data': {'mime_type': 'image/jpeg', 'data': b64}}],
                            {'responseMimeType': 'application/json', 'responseSchema': _gemini_schema(BRIEF_SCHEMA)})
         text = ''.join(p.get('text', '') for p in parts)
         try:
