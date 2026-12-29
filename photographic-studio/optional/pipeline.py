@@ -308,7 +308,7 @@ def main():
                 return done
             failure = rec['steps']['look'].get('objective_failure')
             failure = failure or str(rec['steps']['look'].get('verdict'))
-            if draw == 1:                   # one more G before the weaker quick N
+            if draw == 1 and not rec['steps']['look'].get('keep_failure'):      # one more G before the weaker quick N
                 rec['next'].append(HINT)
                 return request_redraw('REDRAW_G: ' + failure)
             return deliver_quick_n('look candidate: ' + failure)
