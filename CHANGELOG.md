@@ -1,5 +1,33 @@
 # Changelog
 
+## v1.7.0
+
+成片不再使用 AI 画的画面。细节全部是原片的像素，只借 AI 稿的光和颜色，AI 味降到最低。
+
+- 不太暗的照片：主体跟着 AI 稿的光色走，墙面、砖瓦保持原片本色，蓝天用原片加平滑的渐变（`optional/subject_light.py`）。同一种材质整片一起处理，不会只染中间。
+- 黄昏的天空：原片自己就有冷暖渐变、AI 稿把它加强时，借 AI 稿 75% 的天空颜色；原片没有的晚霞不会造出来。云、月亮、楼的细节仍是原片的。
+- 日落时整片偏暖、没有蓝色的天空：整片一起处理，不会一半浓一半淡、中间留一道分界，太阳上方也不会单独发粉。物体边缘不再把旁边的背景一起提亮，不留光边。
+- 较暗的照片和展品：只学 AI 稿的整体影调，不留脏影，近黑的木头提亮后不发灰（`optional/photo_grade.py`）。展品要加 `--genre=museum`。
+- 招牌、匾额不比原片暗；如果这样会露出框的边，就跟着周围走。
+- AI 稿和原片不是同一画面或同一时段时，先补抽一次，再不行才用快速 N。
+- 交付的话：不再出现“这张由 AI 重画”，改为“细节都来自原片，只借了 AI 的光和颜色”。没有代码环境（T3）时不变。
+- 读片规则、G 提示词和裁切底线不变。
+- 引擎：白天的照片也能还原到原图尺寸。
+- 已知限制：黄昏天空只有 1 张真实照片验证过；不太暗的照片，工具出片比 v1.6.9 慢，原图越大越明显；还没有做过与 v1.6.9 的正式盲测。
+
+Finals no longer use the picture the AI drew. Every detail is the original's own pixels; only light and colour come from the AI draft.
+
+- Photos that are not dark: the subject follows the draft's light and colour, walls and tiles keep their own, a blue sky is the photo's with a smooth gradient (`optional/subject_light.py`). One material is treated as a whole, never only its middle.
+- Dusk skies: where the photo itself already fades from cool to warm and the draft makes more of it, 75% of the draft's sky colour is taken. A sunset that is not in the photo is never made up; clouds, moon and buildings stay the photo's own.
+- A sunset that is warm all over is treated as one sky, without a border between a rich and a dull half or a pink patch above the sun. The background beside an object is no longer lit with it, so no pale rim is left.
+- Darker photos and exhibits: only the draft's overall tone is used, without smudges, and near-black wood does not turn grey when lifted (`optional/photo_grade.py`). Exhibits need `--genre=museum`.
+- Signs and plaques never get darker than in the original, unless that would show the edge of the box; then they follow their surroundings.
+- A draft of another scene or time of day is drawn again once before quick N is used.
+- Delivery text: "This photo was redrawn by AI" is gone; it now says that all the detail is from your original. Hosts without code (T3) are unchanged.
+- Reading rules, the G prompt and the crop limits are unchanged.
+- Engine: daylight photos also come back at the size they were shot.
+- Known limits: the dusk rule has been checked on one real photo only; photos that are not dark take the tools longer than in v1.6.9, large originals most of all; there is no formal blind test against v1.6.9 yet.
+
 ## v1.6.9
 
 手机出片更快，读片参考去掉旧说法，引擎换到当前路线。画质没有变化，G 提示词与 v1.6.8 一字不差。

@@ -8,8 +8,6 @@ from test_v167 import baseline_v167  # noqa: F401  (fixture)
 from test_v169_docs import CHANGED_PAGES, before_v169
 
 SOURCES = [
-    '这张由 AI 重画，招牌和行人用回了原片。',
-    '这张由 AI 重画。',
     '细节都来自原片，只借了 AI 的光和颜色。',
     'AI 稿没达标，这张是直接在原片上修的。',
     '这张没用 AI 重画，是直接在原片上修的。',
@@ -32,8 +30,6 @@ ENGLISH = [
     'Save the finished photo below, marked "save this one".',
     'The pictures above are not the finished photos. Save the ones below marked "save this one".',
     'The pictures above are not the finished photo. Save the one below marked "save this one".',
-    'This photo was redrawn by AI; the signs and people are from your original.',
-    'This photo was redrawn by AI.',
     'All the detail is from your original; only the light and colour come from AI.',
     'The AI draft wasn\'t good enough, so this photo was edited directly from your original instead.',
     'This photo wasn\'t redrawn by AI—it was edited directly from your original.',
@@ -52,8 +48,6 @@ ADDED = [
     '、边缘切残且与主体无关的半截字或字母（裁掉不伤构图时才裁；裁不掉的留到第 2 步补框）',
     '\n\n再看一遍框外（准备裁掉的边缘不用管）：还有没有能辨认出字形或笔画的地方，例如柱子上的对联、被树叶挡住一半的招牌、远处的碑刻和贴纸。'
     '字小或只露出一半、但还能看出是字的，也算；已经糊成色块、看不出笔画的不算。有就一次补齐，再看一次预览。补漏只做这一轮。',
-    'G 稿比原片暗太多时（回执 `too_dark`），命令直接用手上这张 G 稿改走这条路线，不补抽。',
-    '要贴回的文字或人物会露出贴痕时（回执 `restore.shows`），也一样改走这条路线，不补抽。',       # 2026-12-27
 ]
 
 
@@ -72,12 +66,11 @@ def test_every_fixed_english_line_is_there():
     assert [line for line in ENGLISH if f'`{line}`' not in page] == []
 
 
-def test_two_drafts_of_one_photo_have_a_signpost_and_sources_follow_what_was_protected():
+def test_two_drafts_of_one_photo_have_a_signpost_and_no_final_is_called_redrawn():
     for name in ('SKILL.md', 'references/delivery.md'):
         assert f'- 多张，或只有一张但补抽过、上面有两张 AI 稿：`{FIXED[4]}`' in text(name)
-    page = text('references/delivery.md')
-    for line in (SOURCES[0], 'This photo was redrawn by AI; the signs and people are from your original.'):
-        assert f'`{line}`（按实际保护的东西写）' in page
+        # 2026-12-30: with a G draft every final has the photo's own pixels; only a host without code (T3) delivers G's picture
+        assert not re.search(r'由 AI 重画|redrawn by AI[;.]|G 直出|DELIVER_G_DIRECT', text(name))
 
 
 def test_fixed_lines_are_copied_and_overall_brightness_is_said():
@@ -120,8 +113,9 @@ def test_old_delivery_wording_is_gone():
 def test_reading_prompt_crop_and_redraw_rules_match_v167(baseline_v167):  # noqa: F811
     old_package = baseline_v167.parents[1]
     new, old = before_v169(text('SKILL.md')), text('SKILL.md', old_package)    # v1.6.9 changes both on purpose
-    part = lambda page: page[page.index('## 3. “修”'):page.index('**第 5 步 交付**')]
-    read = part(new).replace('回执标签为 `', '标签写 `')
+    part = lambda page: page[page.index('## 3. “修”'):page.index('- `DELIVER_')]      # the results below follow the 2026-12-30 delivery
+    read = part(new).replace('工具会对齐，把 G 的光和颜色用到原片像素上，再做构图裁切和高光保护。',
+                             '工具会对齐、贴回 keep、裁掉 G 没画到的窄边、做构图裁切和高光保护。')
     for added in ADDED:                                   # the only additions, agreed in the 2026-12-26 design
         assert read.count(added) == 1, added
         read = read.replace(added, '')

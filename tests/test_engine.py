@@ -35,7 +35,7 @@ def pixels(path):
     return np.asarray(Image.open(path).convert('RGB'))
 
 
-@pytest.mark.parametrize('name,label', [('b2_10', 'G 直出 + 细节贴回'), ('b1_01', '原片像素 + G 光色')])
+@pytest.mark.parametrize('name,label', [('b2_10', '原片像素 + G 光色'), ('b1_01', '原片像素 + G 光色')])
 def test_engine_delivers_what_the_skill_command_delivers(tmp_path, name, label):
     """v3.0.0: the installed skill's own command, so the phone and the engine give the same photo for the same draft."""
     from test_v165 import run_pipeline
@@ -106,7 +106,7 @@ def test_a_second_draft_is_asked_for_and_used(tmp_path):
     (d / 'params.json').write_text('{}')
     cfg = replay_cfg('b2_10'); cfg.replay_dir = str(d)
     r = Studio(cfg).run(original('b2_10'), tmp_path / 'out')
-    assert r.status == 'done' and r.route.startswith('G 直出')
+    assert r.status == 'done' and r.route.startswith('原片像素')
     assert r.receipt['g_calls'] == 2 and r.receipt['tool']['g_draw'] == 2
     assert r.receipt['tool']['redraw_reason'].startswith('code:')
 
@@ -164,10 +164,10 @@ def test_service_upload_poll_download_delete(tmp_path, monkeypatch):
     assert c.post('/jobs', files={'photo': ('p.gif', b'x', 'image/gif')}).status_code == 415
 
 
-@pytest.mark.parametrize('name,full', [('b1_01', True), ('b2_10', False)])
-def test_large_photo_comes_back_at_full_resolution(tmp_path, name, full):
+@pytest.mark.parametrize('name', ['b1_01', 'b2_10'])
+def test_large_photo_comes_back_at_full_resolution(tmp_path, name):
     """v2.1.0: the tools work at work_size; light and colour are carried back to the size of the photo. v3.0.0: the crop follows
-    there. What AI redrew cannot be carried back without showing twice: that photo is delivered at the working size."""
+    there. Every final now has the photo's own detail, so bright photos (b2_10) come back at full size too."""
     d = tmp_path / 'case'; shutil.copytree(REAL_G / name, d)
     (d / 'params.json').write_text(json.dumps({'reframe': {'box': [0, 0, .85, 1], 'allow_aspect_change': True}}))
     cfg = replay_cfg(name); cfg.replay_dir = str(d); cfg.work_size = 1200
@@ -178,8 +178,7 @@ def test_large_photo_comes_back_at_full_resolution(tmp_path, name, full):
     r = Studio(cfg).run(large, tmp_path / 'out')
     assert r.status == 'done', r.reason
     steps = {s['step']: s['verdict'] for s in r.receipt['steps'] if 'verdict' in s}
-    assert steps['crop'] == 'REFRAMED' and (steps['full_res'] == 'PASS') == full
+    assert steps['crop'] == 'REFRAMED' and steps['full_res'] == 'PASS'
     (w, h), (fw, fh) = Image.open(large).size, Image.open(r.final).size
-    k = 1 if full else 1200 / max(w, h)
-    assert r.final.endswith('final_full.jpg' if full else 'final.png')
-    assert abs(fw - w * k * .85) <= .02 * w * k and abs(fh - h * k) <= .02 * h * k
+    assert r.final.endswith('final_full.jpg')
+    assert abs(fw - w * .85) <= .02 * w and abs(fh - h) <= .02 * h

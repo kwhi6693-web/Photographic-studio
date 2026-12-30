@@ -127,17 +127,19 @@ def test_real_drafts_are_not_called_too_dark(case):
     assert too_dark(srgb_to_lab(photo), srgb_to_lab(aligned), boxes)['too_dark'] is (case == 'b2_05')
 
 
-def test_dark_draft_switches_to_the_look_route_without_a_redraw(tmp_path):
+def test_a_dark_draft_is_used_without_a_redraw_and_the_photo_stays_light(tmp_path):
     source, draft, _ = real_g('b2_10')
     params, out, receipt = tmp_path / 'p.json', tmp_path / 'o.png', tmp_path / 'r.json'
     params.write_text('{}')
     normal = run_pipeline(source, draft, params, out, receipt, '--g-direct', '--g-draw=1')
-    assert normal['verdict'] == 'DELIVER_G_DIRECT' and not normal['steps']['g_first']['too_dark']['too_dark']
+    assert normal['verdict'] == 'DELIVER_LOOK (main route)' and not normal['steps']['look']['dark_floor']['lifted']
     dark = darker(source, draft, tmp_path / 'dark.png')
     result = run_pipeline(source, dark, params, out, receipt, '--g-direct', '--g-draw=1')
-    assert result['verdict'] == 'DELIVER_LOOK (G draft too dark)'
+    assert result['verdict'] == 'DELIVER_LOOK (main route)'
     assert result['summary']['label'] == '原片像素 + G 光色' and result['next'] == []
-    assert result['steps']['g_first']['too_dark']['too_dark'] and result['steps']['look']['g_used'] == 'dark.png'
+    assert result['steps']['look']['g_used'] == 'dark.png'
+    light = [np.median(srgb_to_lab(load_rgb(x))[..., 0]) for x in (source, out)]
+    assert light[1] >= .54 * light[0]
     assert result['steps']['look']['dark_floor']['lifted'] and out.exists()
 
 

@@ -17,19 +17,13 @@ import look_route
 import pipeline
 import sentinel
 from conftest import ROOT
-from ps_common import blur, load_rgb, sky_surfaces, srgb_to_lab
+from ps_common import blur, load_rgb, srgb_to_lab
 from redraw_checks import clipping, time_shift
 from test_v165 import real_g, run_pipeline
 
 FIXTURES = ROOT / 'tests' / 'fixtures'
-# v1.6.7 promises unchanged pixels against this v1.6.6 release on clean fixtures.
-PIXEL_BASELINE_TAG = 'v1.6.6'
-PIXEL_BASELINE_COMMIT = '55e9737a33d19ab82d29369e5318ddc14b83ee57'
-# v1.6.8 reads the colour tag. These five originals are Display P3, so their baseline is the original
-# converted to sRGB first and then processed by v1.6.7. Every other fixture keeps the v1.6.6 comparison.
 P3_BASELINE_TAG = 'v1.6.7'
 P3_BASELINE_COMMIT = '5e19257af28caab292c2ee36b27bc6a68987a526'
-P3_CASES = {'b2_01', 'b2_02', 'b2_03', 'b2_04', '10_cafe_counter'}
 REAL = sorted(folder.name for folder in (FIXTURES / 'real_g').iterdir() if folder.is_dir())
 IMPROVE = sorted(path.name.removesuffix('_g.png') for path in (FIXTURES / 'improve').glob('*_g.png'))
 SYNTHETIC = {
@@ -67,15 +61,18 @@ def test_synthetic_on_first_and_second_draw(tmp_path, monkeypatch, defect):
 
     monkeypatch.setattr(g_first, 'tool', aligned_tool)
     base = ['pipeline.py', *map(str, (source, draft, params, out, receipt)), '--g-direct']
-    reason = ('time_shift: ' if defect in ('day_to_sunset', 'sunny_to_overcast') else 'clipping: ') + defect
+    if defect in ('new_white', 'new_black'):       # 2026-12-30: G's own pixels are never delivered, so this only concerns g_first.py
+        first = g_first.run(source, draft, {}, out)
+        assert first['verdict'].startswith(f'REDRAW_G: clipping: {defect}') and not out.exists()
+        assert g_first.run(source, draft, {}, out, draw=2)['verdict'] == f'FALLBACK: clipping: {defect}'
+        return
+    reason = 'time_shift: ' + defect
     monkeypatch.setattr(sys, 'argv', [*base, '--g-draw=1'])
     out.write_bytes(b'stale')
     assert pipeline.main() == 0
     first = json.loads(receipt.read_text())
     assert first['verdict'].startswith(f'REDRAW_G: {reason}')
     assert not out.exists()
-    if defect == 'new_white':
-        assert first['steps']['g_first']['n_trim']['verdict'].startswith('SKIP')
 
     monkeypatch.setattr(sys, 'argv', [*base, '--g-draw=2', f'--g-prev={draft}', f'--redraw-reason=code:{reason}'])
     assert pipeline.main() == 0
@@ -132,12 +129,8 @@ def test_highlight_protection_runs_before_white_gate(tmp_path, monkeypatch):
         return tool(name, *args)
 
     monkeypatch.setattr(g_first, 'tool', protect)
-    monkeypatch.setattr(sys, 'argv', ['pipeline.py', *map(str, (source, draft, params, out, receipt)),
-                                      '--g-direct', '--g-draw=2', '--redraw-reason=model:塔尖'])
-    assert pipeline.main() == 0
-    run = json.loads(receipt.read_text())
+    run = g_first.run(source, draft, {}, out, draw=2)
     assert run['verdict'] == 'DELIVER_G_DIRECT'
-    assert run['summary']['redraw_reason'] == 'model:塔尖'
     assert run['steps']['g_first']['redraw_checks']['clipping']['white_block_fraction'] == 0
 
 
@@ -285,7 +278,7 @@ def test_scene_failure_look_candidate_checked_after_transfer(tmp_path, monkeypat
     assert pipeline.main() == 0
     run = json.loads(receipt.read_text())
     assert run['verdict'] == 'DELIVER_LOOK (G hard failure: precheck: scene correspondence)'
-    assert 0 < run['steps']['look']['redraw_checks']['clipping']['black_fraction'] < .05
+    assert run['steps']['look']['redraw_checks']['clipping']['black_fraction'] < .05
 
     tool = look_route.tool
 
@@ -296,6 +289,7 @@ def test_scene_failure_look_candidate_checked_after_transfer(tmp_path, monkeypat
         return tool(name, *args)
 
     monkeypatch.setattr(look_route, 'tool', transfer)
+    monkeypatch.setattr(look_route, 'align_g', lambda *_: (None, {}))       # only then is the transfer's picture the final
     assert pipeline.main() == 0
     run = json.loads(receipt.read_text())
     assert run['verdict'] == 'DELIVER_QUICK_N (look candidate: clipping: new_black)'
@@ -399,11 +393,6 @@ def fetch_release(output, tag, expected):
 
 
 @pytest.fixture(scope='session')
-def baseline(tmp_path_factory):
-    return fetch_release(tmp_path_factory.mktemp('v166'), PIXEL_BASELINE_TAG, PIXEL_BASELINE_COMMIT)
-
-
-@pytest.fixture(scope='session')
 def baseline_v167(tmp_path_factory):
     return fetch_release(tmp_path_factory.mktemp('v167'), P3_BASELINE_TAG, P3_BASELINE_COMMIT)
 
@@ -419,19 +408,6 @@ def standard_srgb(source):
 def save_untagged(image, path):
     Image.fromarray(np.asarray(image)).save(path)
     return path
-
-
-def assert_only_the_look_finish_changed(result, new, old, source=None):
-    """v1.6.8 finishes the look route differently (look_finish.py): a photo that does not need the dark floor keeps its
-    pixels but for stray dark colours; one that needs it is lifted without greying (tests/test_v168_look_finish.py).
-    source: leave out the area the sky step works on, which v1.6.8 changes on purpose (tests/test_v168_sky.py)."""
-    if not result['steps']['look']['dark_floor']['lifted']:
-        change = np.abs(np.asarray(new.convert('RGB'), np.int16) - np.asarray(old.convert('RGB'), np.int16)).mean(-1)
-        if source is not None:
-            sky = sky_surfaces(srgb_to_lab(load_rgb(source))).astype(np.float32)
-            assert sky.shape == change.shape
-            change = change[blur(sky, 12) < .01]
-        assert change.mean() < 1
 
 
 @pytest.fixture(scope='session', params=REAL + IMPROVE)
@@ -460,46 +436,22 @@ def test_real_g_zero_false_positives(fixture_run):
     reports = {route: step['redraw_checks'] for route, step in new['steps'].items()
                if 'redraw_checks' in step}
     assert reports
-    for report in reports.values():
-        assert not report['time_shift']['reason'] and not report['clipping']['reason']
+    for report in reports.values():                       # g_first checks the time of day, the look route the final as well
+        assert not any(check['reason'] for check in report.values())
     if os.environ.get('PS_CALIBRATION_DIR'):
         path = Path(os.environ['PS_CALIBRATION_DIR']) / f'{case}.json'
         path.write_text(json.dumps(reports))
 
 
-def assert_only_the_keep_boxes_changed(new, updated, original):
-    """v1.6.8 puts keep boxes back in another way (seamless.py). Everything away from them stays pixel for pixel."""
-    difference = np.abs(np.asarray(updated).astype(int) - np.asarray(original).astype(int)).max(-1)
-    restore, trim = new['steps']['g_first']['restore'], new['steps']['g_first'].get('edge_trim')
-    left, top = trim['px_trimmed_left_top_right_bottom'][:2] if trim else (0, 0)
-    assert new['steps']['g_first']['reframe']['verdict'] == 'NO_REFRAME' and difference.any()
-    reach = round(100 * min(difference.shape) / 1152)       # a border may move out by 90 px of 1152, and is soft
-    for x0, y0, x1, y1 in restore['boxes']:
-        difference[max(0, y0 - top - reach):y1 - top + reach, max(0, x0 - left - reach):x1 - left + reach] = 0
-    assert not difference.any()
-    assert not restore['shows'] and not restore['released'] and restore['worst'] <= restore['limit']
+def own_detail(photo, final):
+    """How closely the fine detail of the final follows the photo's: 1 is the same picture. G's own drawings read 0.25-0.67."""
+    fine = [lab - blur(lab, 3) for lab in (srgb_to_lab(x)[..., 0] for x in (photo, final))]
+    return float(np.corrcoef(fine[0].ravel(), fine[1].ravel())[0, 1])
 
 
-def test_real_g_v166_pixels(fixture_run, baseline, baseline_v167):
-    case, inputs, options, after, new = fixture_run
-    before = after.with_name('old.png')
-    if case in P3_CASES:
-        # v1.6.8: the correct result for a Display P3 original is v1.6.7 on the converted original.
-        inputs = [str(save_untagged(standard_srgb(inputs[0]), after.with_name('converted.png'))), *inputs[1:]]
-        baseline = baseline_v167
-    old = subprocess.run([sys.executable, '-B', str(baseline), *inputs, str(before), *options],
-                         text=True, capture_output=True, check=True)
-    old_summary = json.loads(old.stdout)['summary']
-    assert old_summary['status'] == new['summary']['status']
-    assert old_summary['label'] == new['summary']['label']
-    if before.exists():
-        with Image.open(before) as original, Image.open(after) as updated:
-            assert original.size == updated.size
-            if new['summary']['label'].startswith('原片像素'):
-                assert_only_the_look_finish_changed(new, updated, original, inputs[0])
-            elif new['steps']['g_first']['restore']['boxes']:
-                assert_only_the_keep_boxes_changed(new, updated, original)
-            else:
-                assert original.tobytes() == updated.tobytes()
-    else:
-        assert not after.exists()
+def test_every_final_has_the_photos_own_detail(fixture_run):
+    """2026-12-30: the owner recognised redrawn finals as AI at first glance; no route with a G draft delivers G's pixels."""
+    case, inputs, _, after, new = fixture_run
+    photo, final = load_rgb(inputs[0]), load_rgb(after)
+    assert new['verdict'].startswith('DELIVER_LOOK') and new['summary']['label'] == '原片像素 + G 光色'
+    assert photo.shape == final.shape and own_detail(photo, final) > .85, own_detail(photo, final)

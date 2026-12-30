@@ -66,9 +66,21 @@ def _conv1d(x, k, axis, mode):
     p = _pad(x, r, axis, mode)
     out = np.zeros_like(x, np.float32)
     n = x.shape[axis]
-    for i, kv in enumerate(k):
-        sl = [slice(None)] * x.ndim; sl[axis] = slice(i, i + n)
-        out += kv * p[tuple(sl)]
+    if x.ndim != 2 or x.size < 200_000:
+        for i, kv in enumerate(k):
+            sl = [slice(None)] * x.ndim; sl[axis] = slice(i, i + n)
+            out += kv * p[tuple(sl)]
+        return out
+    from ps_common import share_out
+
+    # v1.7.0: the same sums in the same order, a few rows at a time and spread over the cores: a 9 MP photo waited minutes here
+    def rows(start, stop):
+        for top in range(start, stop, 16):
+            end = min(top + 16, stop)
+            part = out[top:end]
+            for i, kv in enumerate(k):
+                part += kv * (p[top + i:end + i] if axis == 0 else p[top:end, i:i + n])
+    share_out(rows, x.shape[0], x.size)
     return out
 
 
@@ -222,10 +234,12 @@ def connectedComponentsWithStats(m, connectivity=8):
     ys, xs = np.nonzero(lab)
     L = lab[ys, xs]
     stats[0] = [0, 0, w, h, int((lab == 0).sum())]
-    for i in range(1, n):
-        sel = L == i; xi, yi = xs[sel], ys[sel]
-        stats[i] = [xi.min(), yi.min(), xi.max() - xi.min() + 1, yi.max() - yi.min() + 1, len(xi)]
-        cen[i] = [xi.mean(), yi.mean()]
+    if n > 1:                   # v1.7.0: all places in one go, not one pass over the picture for each of them
+        order = np.argsort(L, kind='stable'); xs, ys = xs[order], ys[order]
+        first = np.searchsorted(L[order], np.arange(1, n)); count = np.diff(np.r_[first, len(L)])
+        x0, x1, y0, y1 = (f.reduceat(v, first) for v in (xs, ys) for f in (np.minimum, np.maximum))
+        stats[1:] = np.stack([x0, y0, x1 - x0 + 1, y1 - y0 + 1, count], 1)
+        cen[1:] = np.stack([np.add.reduceat(v, first) / count for v in (xs, ys)], 1)
     return n, lab, stats, cen
 
 
