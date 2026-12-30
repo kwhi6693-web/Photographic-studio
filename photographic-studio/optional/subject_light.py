@@ -7,7 +7,10 @@ Used by look_route.py on the picture it made (the photo's pixels re-toned after 
   sky       a blue sky is the photo's plus the broad gradient of G's change; a dusk sky takes DUSK_SHARE of G's change of colour,
             only where the photo itself fades from cool to warm that way (the owner chose 75 %, 2026-12-30);
   between   last: region by region, light and colour must lie between the photo and G. Anything else is a stain, a glow or a
-            washed-out patch this program made itself.
+            washed-out patch this program made itself. No pixel is moved further than it is off itself: a region that lies
+            across an edge must not light up what is on the other side of it.
+  one sky   a plain area at the top of the frame that is vivid in one place and dull in another (a sunset without any blue)
+            is left as the look route made it, all of it: half of it treated as the subject showed as a patch with a border.
 2026-12-29: the owner saw "AI" at first glance in v1.6.9 finals (red maples; arcade and timber house painted golden), accepted
 this treatment on the maples (trial 3) and then on five more photos (panels, flowering tree, pond in the rain, boat, pavilion).
 A grade without the regional light had lost 0:5 to v1.6.9 the same day, so the subject's light is what keeps the impact.
@@ -29,6 +32,8 @@ OPEN_SKY = .35
 DUSK_AREA, DUSK_FADE, DUSK_SAME = .12, 8, .8
 HAZE = 6, 26
 JOIN_STEPS = 3
+SPLIT = .05, .95     # a plain area of which this share counts as the subject is neither subject nor background
+SHIFT = 5            # G may draw an outline this many pixels away (frame of 1536)
 DUSK_SHARE = .75     # how much of G's change of colour a dusk sky takes
 MIN_MEDIAN = 20.0     # 27 photos: every stained exhibit but two was darker, every garden and building brighter
 
@@ -98,10 +103,8 @@ def outline(lab, core, s):
     return np.maximum(core, alpha).astype(np.float32)
 
 
-def fading_sky(lab):
-    """(core, alpha) of a sky at dusk or dawn: a large area at the top edge without a single step in it, cool above and warmer
-    towards the horizon. Such a sky fades through grey, so no colour rule finds all of it. A wall or a screen is warm or grey
-    all over, and is refused."""
+def plain_top(lab):
+    """A large area at the top edge without a single step in it, or None."""
     s = max(lab.shape[:2]) / 1536
     L = lab[..., 0]
     calm = [soft(lab[..., c], 2.5 * s) for c in range(3)]
@@ -115,10 +118,21 @@ def fading_sky(lab):
     ids, sizes = np.unique(places, return_counts=True)
     high = np.unique(places[:max(4, L.shape[0] // 50)])
     core = np.isin(places, [i for i, size in zip(ids, sizes) if i > 0 and size > .05 * L.size and i in high])
-    if core.mean() < DUSK_AREA:
+    return core if core.mean() >= DUSK_AREA else None
+
+
+def fading_sky(lab, core=None):
+    """(core, alpha) of a sky at dusk or dawn: a plain area at the top edge (core, when known), cool above and warmer
+    towards the horizon. Such a sky fades through grey, so no colour rule finds all of it. A wall or a screen is warm or grey
+    all over, and is refused."""
+    s = max(lab.shape[:2]) / 1536
+    L = lab[..., 0]
+    core = plain_top(lab) if core is None else core
+    if core is None or not core.any():
         return None
+    warmth = soft(lab[..., 2], 2.5 * s)
     rows = np.flatnonzero(core.any(1))
-    top, foot = (np.median(calm[2][part][core[part]]) for part in
+    top, foot = (np.median(warmth[part][core[part]]) for part in
                  (slice(rows[0], rows[0] + max(1, len(rows) // 6)), slice(rows[-1] - max(1, len(rows) // 6), rows[-1] + 1)))
     if top > -5 or foot - top < DUSK_FADE:
         return None
@@ -132,9 +146,9 @@ def fading_sky(lab):
     return core, np.maximum(alpha, haze)
 
 
-def dusk_sky(photo, draft):
+def dusk_sky(photo, draft, plain=None):
     """The sky of a dusk photo, only when G made more of the fade that the photo itself has: never a sunset G made up."""
-    found = fading_sky(photo)
+    found = fading_sky(photo, plain)
     if found is None:
         return None
     core = found[0]
@@ -145,12 +159,12 @@ def dusk_sky(photo, draft):
     return found if same > DUSK_SAME and size[1] > size[0] else None
 
 
-def clean_sky(photo, picture, draft, coverage=None):
+def clean_sky(photo, picture, draft, coverage=None, plain=None):
     """The photo's own blue sky plus only the broad gradient of G's change. 2026-12-29, black facade against a blue sky: the
     transfer left a violet band and a bright rim along the facade, and holding the sky's hue afterwards left blotches."""
     found, much = blue_sky(photo), 1
     if found is None:
-        found, much = dusk_sky(photo, draft), DUSK_SHARE
+        found, much = dusk_sky(photo, draft, plain), DUSK_SHARE
     if found is None:
         return picture, 0.0
     core, alpha = found
@@ -226,6 +240,13 @@ class Parts:
         for _ in range(JOIN_STEPS):              # step by step along the material: its far end may be a little duller
             self.subject = np.maximum(self.subject, beside(pa, pb, self.subject, 3, 7) * dim)
         vivid = np.maximum(vivid, alike)
+        plain = plain_top(photo)
+        self.plain = np.zeros(level.shape, bool) if plain is None else plain
+        self.one_sky = 0.
+        if self.plain.any() and SPLIT[0] < float(self.subject[self.plain].mean()) < SPLIT[1]:
+            whole = outline(photo, self.plain, s)
+            self.one_sky = round(float(self.plain.mean()), 3)
+            self.subject, vivid, open_ = self.subject * (1 - whole), vivid * (1 - whole), open_ * (1 - whole)
         self.neutral = (1 - ramp(soft(own, 3 * s), 18, 30)) * (1 - ramp(own, 24, 34)) * open_ * (1 - self.subject)
         self.vivid = vivid
         self.lit = ramp(level, 30, 50), ramp(soft(draft[..., 0], 1.5 * s), 27, 45)
@@ -280,15 +301,32 @@ class Parts:
         """Returns (picture, share of the frame whose light was off, whose colour was off, that was washed out)."""
         def region(x):
             return np.stack([blur(x[..., c], 6 * self.scale) for c in range(3)], -1)
+
+        def off(photo, draft, now):
+            """How far light and colour are from the nearest value between the photo and G."""
+            low, high = np.minimum(photo[..., 0], draft[..., 0]) - 1.5, np.maximum(photo[..., 0], draft[..., 0]) + 1.5
+            a, b, x = photo[..., 1:], draft[..., 1:], now[..., 1:]
+            line = b - a
+            t = np.clip(((x - a) * line).sum(-1) / ((line * line).sum(-1) + 1e-3), 0, 1)
+            nearest = a + t[..., None] * line
+            away = np.linalg.norm(x - nearest, axis=-1)
+            return (np.clip(now[..., 0], low, high) - now[..., 0],
+                    (nearest - x) * (np.maximum(away - 2.5, 0) / (away + 1e-3))[..., None], away)
         photo, draft, now = region(self.photo), region(self.draft), region(out)
-        low, high = np.minimum(photo[..., 0], draft[..., 0]) - 1.5, np.maximum(photo[..., 0], draft[..., 0]) + 1.5
-        light = np.clip(now[..., 0], low, high) - now[..., 0]
+        light, back, away = off(photo, draft, now)
+        # 2026-12-30, a red tail fin against pale hills: the hills beside it were lit with it, a pale rim all along the fin, and
+        # the fin's own edge went dull. So each pixel is asked too, wherever within SHIFT px G may have drawn the outline
+        own, drawn, made = (np.stack([soft(x[..., c], 2 * self.scale) for c in range(3)], -1) for x in (self.photo, self.draft, out))
+        rows, columns = (np.arange(n) for n in light.shape)
+        reach = max(1, round(SHIFT * self.scale))
+        most, part, length = np.abs(light), np.ones_like(light), (back * back).sum(-1) + 1e-3
+        for down, right in ((0, 0), (reach, 0), (-reach, 0), (0, reach), (0, -reach)):
+            there = drawn[np.clip(rows + down, 0, rows[-1])][:, np.clip(columns + right, 0, columns[-1])]
+            light_here, back_here, _ = off(own, there, made)
+            most = np.minimum(most, np.maximum(np.sign(light) * light_here, 0))
+            part = np.minimum(part, np.clip((back * back_here).sum(-1) / length, 0, 1))
+        light, back = np.sign(light) * most, back * part[..., None]
         a, b, x = photo[..., 1:], draft[..., 1:], now[..., 1:]
-        line = b - a
-        t = np.clip(((x - a) * line).sum(-1) / ((line * line).sum(-1) + 1e-3), 0, 1)
-        nearest = a + t[..., None] * line
-        away = np.linalg.norm(x - nearest, axis=-1)
-        back = (nearest - x) * (np.maximum(away - 2.5, 0) / (away + 1e-3))[..., None]
         out = out.copy()
         out[..., 1:] += back
         out[..., 0] += light
@@ -300,7 +338,7 @@ class Parts:
         more = 1 + (np.clip(need / (strength + 1e-3), 1, 2.2) - 1) * ramp(np.minimum(c_photo, c_draft), 10, 20)
         out[..., 1:] *= more[..., None]
         out[..., 0] = np.clip(out[..., 0], 0, 100)
-        return out, [round(float(share.mean()), 3) for share in (np.abs(light) > 1, away > 4, more > 1.05)]
+        return out, [round(float(share.mean()), 3) for share in (np.abs(light) > 1, (away > 4) & (part > .25), more > 1.05)]
 
 
 def not_too_dark(photo, lab):
@@ -317,19 +355,31 @@ def not_too_dark(photo, lab):
     return lab + high * (photo - lab), round(high, 3)
 
 
+def relighter(original, look, aligned, coverage=None):
+    """signs -> (picture, report). The picture is worked out once; only the lettering differs from one call to the next."""
+    parts = Parts(original, look, aligned, coverage)
+    picture, corrected = parts.picture()
+    picture, sky_share = clean_sky(parts.photo, picture, parts.draft, coverage, parts.plain)
+    picture, back = not_too_dark(parts.photo, picture)
+    height, width = picture.shape[:2]
+    before, scale = parts.look[..., 0], parts.scale
+    report = {'subject_share': round(float(parts.subject.mean()), 3), 'blue_sky': sky_share, 'one_sky': parts.one_sky,
+              'photo_mixed_back': back, 'corrected': dict(zip(('light', 'colour', 'washed'), corrected))}
+    del parts
+
+    def render(signs=()):
+        lab = picture.copy()
+        for x0, y0, x1, y1 in signs:
+            box = np.zeros((height, width), np.float32)
+            box[int(y0 * height):int(np.ceil(y1 * height)), int(x0 * width):int(np.ceil(x1 * width))] = 1
+            lab[..., 0] += np.maximum(before - lab[..., 0], 0) * soft(box, 4 * scale)
+        return np.clip(to_srgb(lab_to_lin(lab)), 0, 1).astype(np.float32), dict(report)
+    return render
+
+
 def relight(original, look, aligned, coverage=None, signs=()):
     """(picture, report). signs: boxes (0..1) of lettering, which never gets darker than the look route left it."""
-    parts = Parts(original, look, aligned, coverage)
-    lab, corrected = parts.picture()
-    lab, sky_share = clean_sky(parts.photo, lab, parts.draft, coverage)
-    lab, back = not_too_dark(parts.photo, lab)
-    height, width = lab.shape[:2]
-    for x0, y0, x1, y1 in signs:
-        box = np.zeros((height, width), np.float32)
-        box[int(y0 * height):int(np.ceil(y1 * height)), int(x0 * width):int(np.ceil(x1 * width))] = 1
-        lab[..., 0] += np.maximum(parts.look[..., 0] - lab[..., 0], 0) * soft(box, 4 * parts.scale)
-    return (np.clip(to_srgb(lab_to_lin(lab)), 0, 1).astype(np.float32),
-            {'subject_share': round(float(parts.subject.mean()), 3), 'blue_sky': sky_share, 'photo_mixed_back': back, 'corrected': dict(zip(('light', 'colour', 'washed'), corrected))})
+    return relighter(original, look, aligned, coverage)(signs)
 
 
 if __name__ == '__main__':

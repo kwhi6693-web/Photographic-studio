@@ -183,7 +183,7 @@ def run(source, drafts, params, output, reason, genre=None):
             if aligned is not None:                 # without it the look above is a complete picture
                 before = finished
                 finished, steps['subject_light'], patch = without_a_trace(
-                    lambda boxes: subject_light.relight(original, before, aligned, alignment.get('_coverage'), boxes), original, still)
+                    subject_light.relighter(original, before, aligned, alignment.get('_coverage')), original, still)
                 steps['subject_light']['released'] = [sign['what'] for sign in patch]
         current, source_grid = folder / 'finished.png', folder / 'source.png'
         save_png(finished, current, working=True)

@@ -172,3 +172,50 @@ def test_what_gets_lighter_does_not_wash_out():
     final, _ = photo_grade.grade(photo, draft)
     before, after = (np.median(srgb_to_lab(x)[150:250, 150:250].reshape(-1, 3), 0) for x in (photo, final))
     assert after[0] > before[0] and np.hypot(*after[1:]) >= .98 * np.hypot(*before[1:])
+
+
+def fin_scene():
+    """A plane at sunset: a warm sky without any blue, vivid round the sun and dull at the sides, pale hills, a red fin with a
+    white edge. In the draft everything is darker and richer, and the outline of the fin is 4 px off."""
+    height, width = 1000, 1000
+    y, x = np.mgrid[0:height, 0:width].astype(np.float32)
+    sun = np.exp(-(((x - 700) / 330) ** 2 + ((y - 480) / 300) ** 2))[..., None]
+
+    def scene(dull, vivid, hills, fin, edge, shift):
+        lab = np.float32(dull) + sun * (np.float32(vivid) - np.float32(dull))
+        lab[500:] = hills
+        slope = 200 + (y - 300) * .15 + shift
+        lab[(y > 300) & (x > slope) & (x < slope + 120)] = fin
+        lab[(y > 300) & (x >= slope + 120) & (x < slope + 134)] = edge
+        return np.clip(to_srgb(lab_to_lin(np.stack([blur(lab[..., c], 1) for c in range(3)], -1))), 0, 1).astype(np.float32)
+    photo = scene((50, 8, 7), (52, 30, 20), (45, 0, -3), (20, 14, 5), (62, -2, -5), 0)
+    draft = scene((44, 16, 10), (54, 40, 32), (33, 1, -11), (15, 34, 22), (72, 8, 10), 4)
+    look = scene((44, 15, 9), (54, 38, 30), (33, 2, -9), (13, 19, 8), (50, 0, -4), 0)
+    return photo, draft, look
+
+
+def test_what_stands_beside_the_subject_is_not_lit_with_it():
+    """2026-12-30, red tail fin at sunset: a pale rim on the hills all along the fin, and the fin's own edge went dull."""
+    photo, draft, look = fin_scene()
+    final = srgb_to_lab(subject_light.relight(photo, look, draft)[0])
+    row = final[650:660].mean(0)
+    left, right = 200 + 355 * .15, 200 + 355 * .15 + 134
+    for beside in (slice(int(left) - 14, int(left) - 4), slice(int(right) + 5, int(right) + 15)):
+        assert np.abs(row[beside, 0] - row[60:120, 0].mean()).max() < 1.5
+    inside = np.hypot(*row[int(left) + 5:int(left) + 115, 1:].T)
+    assert inside.min() > .85 * np.median(inside) and np.median(inside) > 25
+
+
+def test_a_warm_sunset_is_one_sky():
+    """The same photo: half of the sky counted as the subject and showed as a pink patch with a border."""
+    photo, draft, look = fin_scene()
+    final, report = subject_light.relight(photo, look, draft)
+    assert report['one_sky'] > .3 and report['blue_sky'] == 0
+    assert np.abs(srgb_to_lab(final)[20:280] - srgb_to_lab(look)[20:280]).max() < 2
+
+
+def test_lettering_is_worked_out_on_the_same_picture():
+    photo, draft, look = fin_scene()
+    render, signs = subject_light.relighter(photo, look, draft), [(.2, .6, .4, .8)]
+    render(())
+    assert np.array_equal(render(signs)[0], subject_light.relight(photo, look, draft, None, signs)[0])
