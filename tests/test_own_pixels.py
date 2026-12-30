@@ -9,7 +9,7 @@ import pytest
 import photo_grade
 import subject_light
 from conftest import load, run_tool
-from ps_common import blur, srgb_to_lab
+from ps_common import blur, lab_to_lin, srgb_to_lab, to_srgb
 
 REAL = Path(__file__).parent / 'fixtures' / 'real_g'
 
@@ -110,6 +110,59 @@ def test_burnt_or_black_patches_in_the_draft_do_not_reach_the_final(case, tmp_pa
     run = run_tool('pipeline.py', source, tmp_path / 'g.png', tmp_path / 'p.json', tmp_path / 'o.png', tmp_path / 'r.json', '--g-direct', '--g-draw=2')
     assert run.returncode == 0, run.stderr[-500:]
     assert clipping(photo, load(tmp_path / 'o.png'))['reason'] is None
+
+
+def dusk_scene(fade=1.):
+    """A hazy dusk: grey-blue above, a little warm at the horizon, haze that darkens slowly into hills, a tower and water.
+    fade: how much of that change of colour the photo has. The draft: the same place with a strong sunset."""
+    height, width = 1100, 900
+    y = np.linspace(0, 1, height)[:, None] * np.ones((1, width))
+    down = np.clip(y / .5, 0, 1)
+    haze = 1 - np.clip((y - .46) / .06, 0, 1)
+    def scene(top, foot, light):
+        lab = np.stack([light - 0 * y, top[0] + (foot[0] - top[0]) * down ** 2, top[1] + (foot[1] - top[1]) * down ** 2], -1)
+        lab = lab * haze[..., None] + np.array([14., 0, -1]) * (1 - haze[..., None])
+        lab[300:570, 420:480] = [20, 0, 0]
+        return np.clip(to_srgb(lab_to_lin(lab)), 0, 1).astype(np.float32)
+    photo = scene((-1, -3 - 9 * fade), (3 * fade, -3 + 10 * fade), 54)
+    return photo, scene((3, -38), (28, 34), 42)
+
+
+def test_a_dusk_sky_takes_the_sunset_without_a_line_in_the_haze():
+    """2026-12-30, harbour at dusk: the final was grey where v1.6.9 had a sunset. The owner chose 75 % of G's change of colour."""
+    photo, draft = dusk_scene()
+    final, report = subject_light.relight(photo, photo, draft)
+    assert report['blue_sky'] > .3
+    was, wanted, got = (srgb_to_lab(x) for x in (photo, draft, final))
+    for rows in (slice(30, 120), slice(380, 470)):                    # high up and over the horizon
+        a, b, c = (x[rows, 100:300, 1:].reshape(-1, 2).mean(0) for x in (was, wanted, got))
+        assert .55 < np.linalg.norm(c - a) / np.linalg.norm(b - a) < .9
+    column = got[430:600, 100:300].mean(1)                            # through the haze into the hills: no step
+    assert np.abs(np.diff(column[:, 1:], axis=0)).max() < 1.6
+    assert np.abs(got[330:540, 430:470, 1:] - was[330:540, 430:470, 1:]).max() < 4          # the tower is not painted
+
+
+def test_a_sunset_that_g_made_up_is_not_taken():
+    photo, draft = dusk_scene(fade=0)                                 # an even grey sky
+    assert subject_light.fading_sky(srgb_to_lab(photo).astype(np.float32)) is None
+    assert subject_light.relight(photo, photo, draft)[1]['blue_sky'] == 0
+
+
+@pytest.mark.parametrize('case', ['b1_04', 'b2_02', 'b2_08'])
+def test_walls_and_screens_are_not_a_dusk_sky(case):
+    assert subject_light.fading_sky(srgb_to_lab(load(next((REAL / case).glob('original.*')))).astype(np.float32)) is None
+
+
+def test_one_material_is_lit_as_a_whole(tmp_path):
+    """A bamboo blind that G drew more vivid in the middle came out orange with a grey stain at its right end."""
+    _, photo, final = deliver('b1_04', tmp_path)
+    h, w = photo.shape[:2]
+    def chroma(picture, x):
+        lab = srgb_to_lab(picture)[int(.20 * h):int(.24 * h), int(x * w):int((x + .03) * w), 1:].reshape(-1, 2).mean(0)
+        return float(np.hypot(*lab))
+    own, now = ([chroma(p, x) for x in (.60, .72, .82, .85)] for p in (photo, final))
+    share = np.array(now) / np.array(own)
+    assert share.min() > .8 * share.max(), share
 
 
 def test_what_gets_lighter_does_not_wash_out():

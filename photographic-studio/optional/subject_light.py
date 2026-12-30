@@ -4,6 +4,8 @@ Used by look_route.py on the picture it made (the photo's pixels re-toned after 
   subject   what is vivid in the photo, or dull there in the shade but of the hue G shows vividly at that very place, and only
             where vivid things stand close together: gets G's regional light and colour in full;
   neutral   brick, tile, plaster, wood: keeps the photo's own colour. The warmth of the light may stay, a coat of paint may not;
+  sky       a blue sky is the photo's plus the broad gradient of G's change; a dusk sky takes DUSK_SHARE of G's change of colour,
+            only where the photo itself fades from cool to warm that way (the owner chose 75 %, 2026-12-30);
   between   last: region by region, light and colour must lie between the photo and G. Anything else is a stain, a glow or a
             washed-out patch this program made itself.
 2026-12-29: the owner saw "AI" at first glance in v1.6.9 finals (red maples; arcade and timber house painted golden), accepted
@@ -26,6 +28,7 @@ DARK_FLOOR = .55
 OPEN_SKY = .35
 DUSK_AREA, DUSK_FADE, DUSK_SAME = .12, 8, .8
 HAZE = 6, 26
+JOIN_STEPS = 3
 DUSK_SHARE = .75     # how much of G's change of colour a dusk sky takes
 MIN_MEDIAN = 20.0     # 27 photos: every stained exhibit but two was darker, every garden and building brighter
 
@@ -219,8 +222,9 @@ class Parts:
         alike = beside(da, db, vivid, 8, 14) * ramp(drawn, 12, 17) * open_
         if coverage is not None:
             alike = alike * (coverage > .99)
-        joined = beside(pa, pb, self.subject, 3, 7) * alike * ramp(own, 3, 7) * (1 - ramp(level, 42, 54)) * ramp(level, 5, 12)
-        self.subject = np.maximum(self.subject, joined)
+        dim = alike * ramp(own, 3, 7) * (1 - ramp(level, 42, 54)) * ramp(level, 5, 12)
+        for _ in range(JOIN_STEPS):              # step by step along the material: its far end may be a little duller
+            self.subject = np.maximum(self.subject, beside(pa, pb, self.subject, 3, 7) * dim)
         vivid = np.maximum(vivid, alike)
         self.neutral = (1 - ramp(soft(own, 3 * s), 18, 30)) * (1 - ramp(own, 24, 34)) * open_ * (1 - self.subject)
         self.vivid = vivid
