@@ -159,6 +159,7 @@ def run(source, drafts, params, output, reason, genre=None):
             look = load_rgb(looked)
             pictures = Pictures(original, draft, look)
             finished, steps['dark_floor'] = finish(original, draft, look, [region['box'] for region in signs], pictures)
+            still = signs                                          # a sign let go here is not held in the next step either
             if steps['dark_floor']['lifted'] and regions:          # without a lift the boxes play no part
                 patch = []
                 if any((edge['step'] or 0) > LIMIT for edge in keep_edges(original, finished, signs)):
@@ -167,7 +168,8 @@ def run(source, drafts, params, output, reason, genre=None):
                     held = keep_edges(original, finished, signs, plain)
                     patch = [sign for sign, edge in zip(signs, held) if (edge['step'] or 0) > LIMIT]
                     if patch:
-                        kept = [sign['box'] for sign in signs if sign not in patch]
+                        still = [sign for sign in signs if sign not in patch]
+                        kept = [sign['box'] for sign in still]
                         finished, steps['dark_floor'] = finish(original, draft, look, kept, pictures) if kept else (plain, report)
                 edges = keep_edges(original, finished, regions)
                 worst = max(edges, key=lambda edge: edge['step'] or 0)
@@ -181,7 +183,7 @@ def run(source, drafts, params, output, reason, genre=None):
             if aligned is not None:                 # without it the look above is a complete picture
                 before = finished
                 finished, steps['subject_light'], patch = without_a_trace(
-                    lambda boxes: subject_light.relight(original, before, aligned, alignment.get('_coverage'), boxes), original, signs)
+                    lambda boxes: subject_light.relight(original, before, aligned, alignment.get('_coverage'), boxes), original, still)
                 steps['subject_light']['released'] = [sign['what'] for sign in patch]
         current, source_grid = folder / 'finished.png', folder / 'source.png'
         save_png(finished, current, working=True)
