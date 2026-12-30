@@ -6,7 +6,7 @@
 
 - 不太暗的照片：主体跟着 AI 稿的光色走，墙面、砖瓦保持原片本色，蓝天用原片加平滑的渐变（`optional/subject_light.py`）。同一种材质整片一起处理，不会只染中间。
 - 黄昏的天空：原片自己就有冷暖渐变、AI 稿把它加强时，借 AI 稿 75% 的天空颜色；原片没有的晚霞不会造出来。云、月亮、楼的细节仍是原片的。
-- 日落时整片偏暖、没有蓝色的天空：整片一起处理，不会一半浓一半淡、中间留一道分界。物体边缘不再把旁边的背景一起提亮，不留光边。
+- 日落时整片偏暖、没有蓝色的天空：整片一起处理，不会一半浓一半淡、中间留一道分界，太阳上方也不会单独发粉。物体边缘不再把旁边的背景一起提亮，不留光边。
 - 较暗的照片和展品：只学 AI 稿的整体影调，不留脏影，近黑的木头提亮后不发灰（`optional/photo_grade.py`）。展品要加 `--genre=museum`。
 - 招牌、匾额不比原片暗；如果这样会露出框的边，就跟着周围走。
 - AI 稿和原片不是同一画面或同一时段时，先补抽一次，再不行才用快速 N。
@@ -19,7 +19,7 @@ Finals no longer use the picture the AI drew. Every detail is the original's own
 
 - Photos that are not dark: the subject follows the draft's light and colour, walls and tiles keep their own, a blue sky is the photo's with a smooth gradient (`optional/subject_light.py`). One material is treated as a whole, never only its middle.
 - Dusk skies: where the photo itself already fades from cool to warm and the draft makes more of it, 75% of the draft's sky colour is taken. A sunset that is not in the photo is never made up; clouds, moon and buildings stay the photo's own.
-- A sunset that is warm all over is treated as one sky, without a border between a rich and a dull half. The background beside an object is no longer lit with it, so no pale rim is left.
+- A sunset that is warm all over is treated as one sky, without a border between a rich and a dull half or a pink patch above the sun. The background beside an object is no longer lit with it, so no pale rim is left.
 - Darker photos and exhibits: only the draft's overall tone is used, without smudges, and near-black wood does not turn grey when lifted (`optional/photo_grade.py`). Exhibits need `--genre=museum`.
 - Signs and plaques never get darker than in the original, unless that would show the edge of the box; then they follow their surroundings.
 - A draft of another scene or time of day is drawn again once before quick N is used.

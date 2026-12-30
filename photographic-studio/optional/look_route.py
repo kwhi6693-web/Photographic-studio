@@ -36,7 +36,7 @@ from ps_common import lab_to_lin, load_rgb, save_png, srgb_to_lab, to_srgb
 from pipeline import reframe_args, tool
 from quick_n import MIN_AREA, MIN_LONG_SIDE
 from redraw_checks import EDGE_STOP, check_candidate, keep_edges
-from seamless import LIMIT, hold
+from seamless import HOLD_AREA, LIMIT, hold, norm
 
 DARK_MEDIAN, DARK_L, DARK_SHARE = 15.0, 20.0, 0.60
 KEEP_AREA_MAX = 0.40
@@ -118,6 +118,23 @@ def without_a_trace(render, original, signs):
         return finished, report, []
     kept = [sign['box'] for sign in signs if sign not in patch]
     return (*(render(kept) if kept else (plain, plain_report)), patch)
+
+
+def own_colour(photo, final, report):
+    """(picture, share changed): seamless.hold for everything but the sky, which has its own smooth gradient already. Holding
+    patches of it left blotches in a blue sky, and a pink patch above the sun of an orange one (2026-12-30)."""
+    held, area = hold(photo, final)
+    if not area:
+        return held, area
+    if report.get('blue_sky'):
+        found = subject_light.blue_sky(photo) or subject_light.fading_sky(photo)
+        return (held if found is None else final + (held - final) * (1 - found[1][..., None])), area
+    core = subject_light.plain_top(photo) if report.get('one_sky') else None
+    if core is None:
+        return held, area
+    held = final + (held - final) * (1 - subject_light.outline(photo, core, max(core.shape) / 1536)[..., None])
+    area = float((norm(held - final) > 3).mean())
+    return (held, area) if area >= HOLD_AREA else (final, 0.0)      # too little left to be a thing: a thin line at the edge
 
 
 def run(source, drafts, params, output, reason, genre=None):
@@ -221,13 +238,7 @@ def run(source, drafts, params, output, reason, genre=None):
             steps['objective_failure'] = failure
             steps['verdict'] = 'FAILED: ' + failure
             return steps
-        lab_photo, lab_final = srgb_to_lab(photo), srgb_to_lab(protected)
-        held, area = hold(lab_photo, lab_final)
-        found = None
-        if area and (steps.get('subject_light') or steps.get('photo_grade') or {}).get('blue_sky'):
-            found = subject_light.blue_sky(lab_photo) or subject_light.fading_sky(lab_photo)
-        if found is not None:                   # the sky has its own smooth gradient already; holding patches of it left blotches
-            held = lab_final + (held - lab_final) * (1 - found[1][..., None])
+        held, area = own_colour(srgb_to_lab(photo), srgb_to_lab(protected), steps.get('subject_light') or steps.get('photo_grade') or {})
         steps['own_colour'] = {'changed_area': round(area, 4)}
         save_png(np.clip(to_srgb(lab_to_lin(held)), 0, 1) if area else protected, output)
     steps['verdict'] = 'DELIVER_LOOK'

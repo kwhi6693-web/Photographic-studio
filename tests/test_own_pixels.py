@@ -6,6 +6,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+import look_route
 import photo_grade
 import subject_light
 from conftest import load, run_tool
@@ -212,6 +213,33 @@ def test_a_warm_sunset_is_one_sky():
     final, report = subject_light.relight(photo, look, draft)
     assert report['one_sky'] > .3 and report['blue_sky'] == 0
     assert np.abs(srgb_to_lab(final)[20:280] - srgb_to_lab(look)[20:280]).max() < 2
+
+
+def low_sun(sky, glow, sun, hills):
+    """A plain warm sky, stronger towards a low sun, over hills."""
+    y, x = np.mgrid[0:900, 0:760].astype(np.float32)
+    away = np.hypot(x - 520, y - 470)
+    lab = np.float32(sky) + np.exp(-(away / 150) ** 2)[..., None] * (np.float32(glow) - np.float32(sky))
+    lab[y > 520 + .1 * np.abs(x - 520)] = hills
+    lab[away < 40] = sun
+    return np.stack([blur(lab[..., c], 1) for c in range(3)], -1).astype(np.float32)
+
+
+def test_own_colour_leaves_one_sky_whole():
+    """2026-12-30, the red tail fin again, another draft: the last step turned only the sky above the sun back to pink."""
+    photo = low_sun((49, 17, 10), (54, 44, 24), (60, 63, 59), (45, 0, -3))
+    final = low_sun((58, 30, 24), (63, 50, 50), (58, 69, 65), (38, 2, -8))
+    assert np.abs(look_route.own_colour(photo, final, {'one_sky': 0.})[0] - final)[:400].max() > 5       # what it did
+    held, area = look_route.own_colour(photo, final, {'one_sky': .4})
+    assert np.abs(held - final)[:400].max() < .5 and area == 0
+
+
+def test_own_colour_still_holds_things_under_one_sky():
+    photo = low_sun((49, 17, 10), (54, 44, 24), (60, 63, 59), (45, 0, -3))
+    final = low_sun((58, 30, 24), (63, 50, 50), (58, 69, 65), (38, 2, -8))
+    photo[650:850, 100:400], final[650:850, 100:400] = (55, 5, 45), (55, 40, 25)      # a golden mat that came out pink
+    held, area = look_route.own_colour(photo, final, {'one_sky': .4})
+    assert area > .05 and held[750, 250, 1] < 20 and np.abs(held - final)[:400].max() < .5
 
 
 def test_lettering_is_worked_out_on_the_same_picture():
