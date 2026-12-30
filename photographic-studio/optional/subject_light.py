@@ -210,6 +210,18 @@ class Parts:
         # dull in the photo, but in the shade and of the hue G shows here; in the light the photo's own colour is right
         shaded = near * dense * ramp(own, 3, 7) * ramp(same, .72, .88) * (1 - ramp(level, 42, 54)) * ramp(level, 5, 12)
         self.subject = np.maximum(ramp(own, 16, 26) * dense, shaded) * open_
+        # one material is lit as a whole: what looks the same as the subject beside it, in the photo and in G, belongs to it
+        # (a bamboo blind that G drew C* 20 at the ends and 30 in the middle came out orange with grey ends)
+        def beside(a, b, mask, near_, far_):
+            share, mean_a, mean_b = (large(blur(small(x * mask, 4), 45 * s / 4), a.shape) for x in (np.ones_like(a), a, b))
+            away = np.hypot(a - mean_a / (share + 1e-3), b - mean_b / (share + 1e-3))
+            return (1 - ramp(away, near_, far_)) * ramp(share, .03, .2)
+        alike = beside(da, db, vivid, 8, 14) * ramp(drawn, 12, 17) * open_
+        if coverage is not None:
+            alike = alike * (coverage > .99)
+        joined = beside(pa, pb, self.subject, 3, 7) * alike * ramp(own, 3, 7) * (1 - ramp(level, 42, 54)) * ramp(level, 5, 12)
+        self.subject = np.maximum(self.subject, joined)
+        vivid = np.maximum(vivid, alike)
         self.neutral = (1 - ramp(soft(own, 3 * s), 18, 30)) * (1 - ramp(own, 24, 34)) * open_ * (1 - self.subject)
         self.vivid = vivid
         self.lit = ramp(level, 30, 50), ramp(soft(draft[..., 0], 1.5 * s), 27, 45)
