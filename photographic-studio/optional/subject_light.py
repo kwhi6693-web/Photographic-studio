@@ -9,8 +9,8 @@ Used by look_route.py on the picture it made (the photo's pixels re-toned after 
 2026-12-29: the owner saw "AI" at first glance in v1.6.9 finals (red maples; arcade and timber house painted golden), accepted
 this treatment on the maples (trial 3) and then on five more photos (panels, flowering tree, pond in the rain, boat, pavilion).
 A grade without the regional light had lost 0:5 to v1.6.9 the same day, so the subject's light is what keeps the impact.
-Not for exhibits (wanted): dark museum pieces came out stained (painted silk orange, yellow glass pink), so those keep the v1.6.9
-routes: genre=museum, or a photo whose median L* is under MIN_MEDIAN.
+Not for exhibits (wanted): dark museum pieces came out stained (painted silk orange, yellow glass pink), so those go
+through photo_grade.py: genre=museum, or a photo whose median L* is under MIN_MEDIAN.
 numpy + Pillow; OpenCV or cvlite. Pictures are sRGB 0..1 arrays of one size."""
 import sys
 from pathlib import Path

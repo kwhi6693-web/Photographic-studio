@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Photographic Studio v1.6.9 - pipeline: everything after the G call, in one command.
+"""Photographic Studio v1.7.0 - pipeline: everything after the G call, in one command.
 Usage: python3 pipeline.py SOURCE G_OUTPUT PARAMS_JSON OUT_PNG [RECEIPT_JSON] --g-direct [--g-draw=2 --g-prev=G1 --redraw-reason=code:REASON] [--genre=museum|night]
        python3 pipeline.py SOURCE SOURCE PARAMS_JSON OUT_PNG [RECEIPT_JSON] --quick-n
   SOURCE      the original photo;  G_OUTPUT  the host's generative edit (SOURCE / --no-g when there is no G)
@@ -12,7 +12,7 @@ Usage: python3 pipeline.py SOURCE G_OUTPUT PARAMS_JSON OUT_PNG [RECEIPT_JSON] --
               A first draft that fails a check requests draw 2; after a second one quick N follows.
               (--ghost-residual-limit=F is still accepted; it only changes a check g_first.py reports by itself)
   --quick-n   non-generative / strictly faithful, or no G: quick_n.py, a few seconds.
-Look route (look_route.py; since 2026-12-30 for every photo with a usable draft, verdict DELIVER_LOOK (main route)):
+Look route (look_route.py; since v1.7.0 for every photo with a usable draft, verdict DELIVER_LOOK (main route)):
   * subject_light.py for photos that are not dark, photo_grade.py for dark ones (median L* < 20) and --genre=museum;
   * a very dark original (median L* < 15, > 60 % below L* 20) or one whose keep boxes cover > 40 % of the frame goes there
     without the checks of g_first.py; the finished candidate is checked after crop and highlight protection;
@@ -37,7 +37,7 @@ from pathlib import Path
 from ps_common import WORKING_PNG
 
 HERE = Path(__file__).resolve().parent
-SKILL_VERSION = 'v1.6.9'
+SKILL_VERSION = 'v1.7.0'
 KNOWN_SWITCHES = {'--g-direct', '--quick-n', '--no-g'}
 KNOWN_OPTIONS = {'genre', 'g-draw', 'g-prev', 'redraw-reason', 'ghost-residual-limit'}
 LABELS = (('DELIVER_LOOK', '原片像素 + G 光色'), ('DELIVER_QUICK_N', 'N 直出'), ('DELIVER', 'G 直出 + 细节贴回'))

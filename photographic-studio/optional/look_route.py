@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Photographic Studio v1.6.8 - look route: every output pixel is the ORIGINAL's, re-toned with G's light and colour
+"""Photographic Studio v1.7.0 - look route: every output pixel is the ORIGINAL's, re-toned with G's light and colour
 (look_transfer.py), then the brief's crop and highlight trim. Nothing G drew reaches the photo.
-Used by pipeline.py --g-direct, never by hand, for every photo with a usable draft (2026-12-30; verdict main route), and:
+Used by pipeline.py --g-direct, never by hand, for every photo with a usable draft (v1.7.0; verdict main route), and:
   * straight after either G draw when the original is very dark (median L* < 15 and more than 60 % of the frame below
     L* 20 - the same test as quick_n.py's underexposed branch) or the keep boxes cover more than 40 % of the frame
     (an exhibit that fills the picture: G direct would paste most of it back anyway);

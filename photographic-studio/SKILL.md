@@ -3,7 +3,7 @@ name: photographic-studio
 description: 独立的非人像摄影后期工作流，面向任何能看图的 agent。用户发来一张或多张照片并要求修图（例如“修”“修一下这张”“修成成片”）时使用，适用于建筑、街景、风光、园林、夜景、室内、静物、展品等非人像照片。大模型读片、写导演单、定构图，宿主的图像编辑工具出片，确定性工具用原片像素出成片、裁切、保护高光、拦下硬故障，直接交付一张成片；按宿主实际具备的工具分级执行。
 ---
 
-# Photographic Studio v1.6.9
+# Photographic Studio v1.7.0
 
 用户发来照片、说一句“修”，就得到一张成片：**有明显的摄影表现力、仍然像原片、符合真实的光、看不出 AI 痕迹**。表现力第一，其余三条同时成立。
 
@@ -166,9 +166,9 @@ T3 没有代码环境，给不出 .jpg 链接，也没有单独的中间稿，�
 | `optional/pipeline.py --g-direct` | 主线：对齐、原片像素 + G 光色、构图、高光保护、硬故障时快速 N 直出 |
 | `optional/pipeline.py --quick-n`、`optional/quick_n.py` | 非生成式 / 没有 G：快速 N 直出（v1.6.0：极暗原片自动提一点层次） |
 | `optional/to_jpeg.py` | v1.6.0：成片、中间稿转 JPEG，作为可点击链接交付，iPhone 上能存进照片 App |
-| `optional/look_route.py` | v1.6.3：“原片像素 + G 光色”，每张用到 G 的成片都由它出（由 `pipeline.py` 自动调用，内部用 `look_transfer.py`；v1.6.8 起用 `look_finish.py` 收尾，防止过暗和发灰） |
-| `optional/subject_light.py` | 不太暗的照片：主体借 G 的光色、细节全用原片（由 `look_route.py` 自动调用） |
-| `optional/photo_grade.py` | 较暗的照片和展品只跟 G 学整体影调和各色系的色调，细节全用原片（由 `look_route.py` 自动调用） |
+| `optional/look_route.py` | “原片像素 + G 光色”，每张用到 G 的成片都由它出（由 `pipeline.py` 自动调用，内部用 `look_transfer.py`；v1.6.8 起用 `look_finish.py` 收尾，防止过暗和发灰） |
+| `optional/subject_light.py` | v1.7.0：不太暗的照片，主体借 G 的光色、细节全用原片（由 `look_route.py` 自动调用） |
+| `optional/photo_grade.py` | v1.7.0：较暗的照片和展品只跟 G 学整体影调和各色系的色调，细节全用原片（由 `look_route.py` 自动调用） |
 | `optional/batch_check.py` | v1.6.5：2 张以上时开头核对张数（`start`）、结尾核对每张的回执和成片 .jpg（`end`），只报不改 |
 | `optional/sentinel.py` | 两个只读哨兵（纹理重画、暗部脑补）：有两张 G 稿可选时，用来挑更干净的一张 |
 | `references/reframe_rules.md` | 构图手法与必查项的完整版 |
