@@ -6,24 +6,20 @@ Usage: python3 pipeline.py SOURCE G_OUTPUT PARAMS_JSON OUT_PNG [RECEIPT_JSON] --
   PARAMS_JSON the reading's parameters: "keep", "moves", optionally "key_light" and
               "reframe": {"rotate": deg, "persp": [8 numbers], "box": [l, t, r, b], "zoom": z, "center": [x, y],
                           "allow_aspect_change": true}   - the chosen crop (reframe_rules.md)
-  --g-direct  main route ("修"): G's own pixels with keep restore, read-only sentinels, reframe (keeps >= 75 % of the
-              frame and a long side >= 1000 px, else delivered uncropped) and highlight trim. Only hard failures
-              count. A first draft with scene mismatch, alignment failure, time shift or new clipping requests draw 2.
-              A second draft with time shift or new clipping goes directly to quick N. Other hard failures retain the
-              look fallback. Colour drift, sentinels and physics are report-only.
-              (--ghost-residual-limit=F only changes the reported ghost check)
+  --g-direct  main route ("修"): the draft is aligned and checked (same scene, same time of day), then look_route.py gives
+              the photo's own pixels with G's light and colour, the crop (keeps >= 75 % of the frame and a long side
+              >= 1000 px, else delivered uncropped) and the highlight trim. G's own pixels are never delivered.
+              A first draft that fails a check requests draw 2; after a second one quick N follows.
+              (--ghost-residual-limit=F is still accepted; it only changes a check g_first.py reports by itself)
   --quick-n   non-generative / strictly faithful, or no G: quick_n.py, a few seconds.
-v1.6.3 look route (look_route.py: the original's pixels re-toned with G's light and colour, then crop and trim):
-  * either draw of a very dark original (median L* < 15, > 60 % below L* 20) or one whose keep boxes cover > 40 % of the
-    frame tries the look route first; the finished candidate is checked after crop and highlight protection;
-  * on other hard G-direct failures it is tried before quick N; with --g-prev=G1 on
-    draw 2 it uses whichever eligible draft has the lower texture sentinel.
-  * v1.6.8: when the G-direct photo would be far too dark (steps.g_first.too_dark), this route uses the same draft - no
-    redraw - and quick N follows only if it fails. A look with a keep box that shows as a patch (steps.look.keep_edges) is
-    not delivered.
-  * v1.6.8: the same when a kept text or person cannot be put back into G's picture without a visible join
-    (steps.g_first.restore.shows). Other boxes are then left as G drew them (steps.g_first.restore.released).
-  Verdict DELIVER_LOOK; label "原片像素 + G 光色". A rejected look candidate is never delivered.
+Look route (look_route.py; since 2026-12-30 for every photo with a usable draft, verdict DELIVER_LOOK (main route)):
+  * subject_light.py for photos that are not dark, photo_grade.py for dark ones (median L* < 20) and --genre=museum;
+  * a very dark original (median L* < 15, > 60 % below L* 20) or one whose keep boxes cover > 40 % of the frame goes there
+    without the checks of g_first.py; the finished candidate is checked after crop and highlight protection;
+  * after other hard failures it is tried before quick N; with --g-prev=G1 on draw 2 it uses whichever eligible draft has
+    the lower texture sentinel;
+  * a look with a keep box that shows as a patch (steps.look.keep_edges) is not delivered.
+  Label "原片像素 + G 光色". A rejected look candidate is never delivered.
 v1.6.2: the v1.4 default route (no flag: finish.py -> settle.py -> harmonize.py ...) and its options (--g-drift,
 --lt-opts, --texture, --settled) were removed from the package; the scripts are archived in the repository's
 legacy/v1.4 folder. Results of --g-direct and --quick-n are unchanged (checked pixel by pixel on the regression set).
@@ -32,8 +28,6 @@ v1.6.5 receipt summary: every receipt gets a "summary" block (added; no existing
   status, label and reframed. Values that cannot be read are null and listed in summary.missing - never guessed.
   It is written after the image work, so it never changes a pixel. optional/batch_check.py reads it at the end of a batch.
   v1.6.8: summary.commit is the commit the code was packaged from (+changed: edited since; unknown: a copy without it).
-Trial 2026-12-29: unless the photo is dark (median L* < 20) or --genre=museum, a usable G is never delivered itself: the look
-  route gives the photo's own pixels with G's light on the subject (subject_light.py); verdict DELIVER_LOOK (main route).
 v1.6.6: pass genre to both look-route entries for night-aware transfer and enforce the shared crop limits.
 Deterministic; never asks; does not call G.
 """
@@ -288,13 +282,9 @@ def main():
                     failure = rec['steps']['look'].get('objective_failure')
                     if failure:
                         return deliver_quick_n('look candidate: ' + failure)
-        own_pixels = False
-        if skip_reason is None:
-            from subject_light import wanted
-            own_pixels = wanted(rec['steps']['look_trigger'].get('median_L', 0), genre)
         try:
             trial = run(src, g, params, out, genre, skip_reason=skip_reason,
-                        ghost_residual_limit_cli=cli_limit, direct=direct, draw=draw, checks_only=own_pixels)
+                        ghost_residual_limit_cli=cli_limit, direct=direct, draw=draw, checks_only=skip_reason is None)
         except ValueError as exc:
             sys.exit(f'pipeline.py: {exc}')
         rec['steps'].update(trial['steps'])
@@ -302,7 +292,7 @@ def main():
         if trial['verdict'].startswith('REDRAW_G'):
             return request_redraw(trial['verdict'])
         if trial['verdict'] == 'G_USABLE':
-            # trial 2026-12-29: gardens, buildings, streets, daylight: the photo's own pixels with G's light on the subject
+            # every photo: its own pixels; subject_light.py (bright) or photo_grade.py (dark, exhibits) takes the light from G
             done = deliver_look([g], 'main route')
             if done is not None:
                 return done

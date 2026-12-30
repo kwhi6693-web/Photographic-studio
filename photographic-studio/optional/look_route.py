@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Photographic Studio v1.6.8 - look route: every output pixel is the ORIGINAL's, re-toned with G's light and colour
 (look_transfer.py), then the brief's crop and highlight trim. Nothing G drew reaches the photo.
-Used by pipeline.py --g-direct, never by hand:
+Used by pipeline.py --g-direct, never by hand, for every photo with a usable draft (2026-12-30; verdict main route), and:
   * straight after either G draw when the original is very dark (median L* < 15 and more than 60 % of the frame below
     L* 20 - the same test as quick_n.py's underexposed branch) or the keep boxes cover more than 40 % of the frame
     (an exhibit that fills the picture: G direct would paste most of it back anyway);
@@ -105,6 +105,21 @@ def pick(source, drafts):
     return min(usable, key=lambda item: item[1]['texture_ratio'])[0], scores
 
 
+def without_a_trace(render, original, signs):
+    """(picture, report, signs let go). render(boxes) keeps lettering from getting darker than in the photo. Where everything
+    around a sign got darker, that shows as a bright box: such a sign follows its surroundings instead."""
+    finished, report = render([sign['box'] for sign in signs])
+    shows = lambda edges: [sign for sign, edge in zip(signs, edges) if (edge['step'] or 0) > LIMIT]
+    if not signs or not shows(keep_edges(original, finished, signs)):
+        return finished, report, []
+    plain, plain_report = render([])
+    patch = shows(keep_edges(original, finished, signs, plain))
+    if not patch:
+        return finished, report, []
+    kept = [sign['box'] for sign in signs if sign not in patch]
+    return (*(render(kept) if kept else (plain, plain_report)), patch)
+
+
 def run(source, drafts, params, output, reason, genre=None):
     steps = {'reason': reason, 'drafts': [Path(d).name for d in drafts]}
     chosen, scores = pick(source, drafts)
@@ -127,8 +142,9 @@ def run(source, drafts, params, output, reason, genre=None):
         aligned, alignment = align_g(original, draft)
         if aligned is not None and not subject_light.wanted(triggers(source, []).get('median_L', 0), genre):
             # dark photos and exhibits: one tone curve and a few broad colour shifts, nothing placed from G
-            finished, steps['photo_grade'] = photo_grade.grade(original, aligned, alignment.get('_coverage'),
-                                                               [sign['box'] for sign in signs])
+            finished, steps['photo_grade'], patch = without_a_trace(
+                lambda boxes: photo_grade.grade(original, aligned, alignment.get('_coverage'), boxes), original, signs)
+            steps['photo_grade']['released'] = [sign['what'] for sign in patch]
         else:
             night_args = ['--night'] if genre == 'night' or very_dark else []
             why = 'very_dark' if very_dark else None
@@ -163,8 +179,10 @@ def run(source, drafts, params, output, reason, genre=None):
                     steps['verdict'] = 'FAILED: ' + steps['keep_failure']
                     return steps
             if aligned is not None:                 # without it the look above is a complete picture
-                finished, steps['subject_light'] = subject_light.relight(original, finished, aligned, alignment.get('_coverage'),
-                                                                         [sign['box'] for sign in signs])
+                before = finished
+                finished, steps['subject_light'], patch = without_a_trace(
+                    lambda boxes: subject_light.relight(original, before, aligned, alignment.get('_coverage'), boxes), original, signs)
+                steps['subject_light']['released'] = [sign['what'] for sign in patch]
         current, source_grid = folder / 'finished.png', folder / 'source.png'
         save_png(finished, current, working=True)
         save_png(original, source_grid, working=True)

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Photographic Studio (trial) - subject light: the photo's own pixels, with G's light and colour on the subject.
+"""Photographic Studio - subject light: the photo's own pixels, with G's light and colour on the subject.
 Used by look_route.py on the picture it made (the photo's pixels re-toned after G), never by hand:
   subject   what is vivid in the photo, or dull there in the shade but of the hue G shows vividly at that very place, and only
             where vivid things stand close together: gets G's regional light and colour in full;
@@ -22,6 +22,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from look_transfer import cv2, open_edge
 from ps_common import blur, guided, lab_to_lin, srgb_to_lab, to_srgb
 
+DARK_FLOOR = .55
 OPEN_SKY = .35
 MIN_MEDIAN = 20.0     # 27 photos: every stained exhibit but two was darker, every garden and building brighter
 
@@ -229,18 +230,33 @@ class Parts:
         return out, [round(float(share.mean()), 3) for share in (np.abs(light) > 1, away > 4, more > 1.05)]
 
 
+def not_too_dark(photo, lab):
+    """(picture, share of the photo mixed back in). A draft that is far too dark must not take the photo down with it: the
+    median L* stays at DARK_FLOOR of the photo's (the owner's limit since v1.6.3)."""
+    median = lambda t: float(np.median(lab[..., 0] + t * (photo[..., 0] - lab[..., 0])))
+    least = DARK_FLOOR * float(np.median(photo[..., 0]))
+    if median(0) >= least:
+        return lab, 0.
+    low, high = 0., 1.
+    for _ in range(12):
+        middle = (low + high) / 2
+        low, high = (low, middle) if median(middle) >= least else (middle, high)
+    return lab + high * (photo - lab), round(high, 3)
+
+
 def relight(original, look, aligned, coverage=None, signs=()):
     """(picture, report). signs: boxes (0..1) of lettering, which never gets darker than the look route left it."""
     parts = Parts(original, look, aligned, coverage)
     lab, corrected = parts.picture()
     lab, sky_share = clean_sky(parts.photo, lab, parts.draft, coverage)
+    lab, back = not_too_dark(parts.photo, lab)
     height, width = lab.shape[:2]
     for x0, y0, x1, y1 in signs:
         box = np.zeros((height, width), np.float32)
         box[int(y0 * height):int(np.ceil(y1 * height)), int(x0 * width):int(np.ceil(x1 * width))] = 1
         lab[..., 0] += np.maximum(parts.look[..., 0] - lab[..., 0], 0) * soft(box, 4 * parts.scale)
     return (np.clip(to_srgb(lab_to_lin(lab)), 0, 1).astype(np.float32),
-            {'subject_share': round(float(parts.subject.mean()), 3), 'blue_sky': sky_share, 'corrected': dict(zip(('light', 'colour', 'washed'), corrected))})
+            {'subject_share': round(float(parts.subject.mean()), 3), 'blue_sky': sky_share, 'photo_mixed_back': back, 'corrected': dict(zip(('light', 'colour', 'washed'), corrected))})
 
 
 if __name__ == '__main__':

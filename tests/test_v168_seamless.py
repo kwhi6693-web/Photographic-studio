@@ -162,22 +162,17 @@ def test_what_may_go_is_let_go_and_the_rest_is_reported(monkeypatch):
     assert np.array_equal(result[y0:y1, x0:x1], draft[y0:y1, x0:x1])
 
 
-@pytest.mark.parametrize('what,verdict,label', [('店招', 'DELIVER_LOOK (a kept text or person would show as pasted)', '原片像素 + G 光色'),
-                                                ('枝条', 'DELIVER_G_DIRECT', 'G 直出 + 细节贴回')])
-def test_a_join_that_shows_is_never_delivered(monkeypatch, tmp_path, what, verdict, label):
-    """Twigs are left as G drew them; lettering moves the whole photo to the original's pixels, where nothing is joined."""
-    import sys
-    import pipeline
+@pytest.mark.parametrize('what,verdict', [('店招', 'KEEP_SHOWS'), ('枝条', 'DELIVER_G_DIRECT')])
+def test_a_join_that_shows_is_never_delivered(monkeypatch, tmp_path, what, verdict):
+    """g_first.py by itself: twigs are left as G drew them, lettering stops the draft. (The pipeline joins nothing any more.)"""
+    import g_first
+    import ps_common
     hopeless(monkeypatch)
     source, draft, _ = real_g('b2_10')
-    # in this process, so that the patched check is the one that runs
-    monkeypatch.setattr('g_first.tool', lambda name, *a: (__import__('ps_common').run_tool if name == 'keep_regions.py' else pipeline.tool)(name, *a))
-    params, out, receipt = tmp_path / 'p.json', tmp_path / 'o.png', tmp_path / 'r.json'
-    params.write_text(json.dumps({'keep': [region(what, [.4, .4, .6, .55])]}))
-    monkeypatch.setattr(sys, 'argv', ['pipeline.py', *map(str, (source, draft, params, out, receipt)), '--g-direct', '--g-draw=1'])
-    assert pipeline.main() == 0
-    result = json.loads(receipt.read_text())
-    assert result['verdict'] == verdict and result['summary']['label'] == label and out.exists()
+    tool = g_first.tool                  # in this process, so that the patched check is the one that runs
+    monkeypatch.setattr(g_first, 'tool', lambda name, *a: (ps_common.run_tool if name == 'keep_regions.py' else tool)(name, *a))
+    result = g_first.run(source, draft, {'keep': [region(what, [.4, .4, .6, .55])]}, tmp_path / 'o.png')
+    assert result['verdict'] == verdict
     restore = result['steps']['g_first']['restore']
     assert (restore['shows'], restore['released'], restore['kept']) == (([what], [], [what]) if what == '店招' else ([], [what], []))
 
@@ -207,11 +202,8 @@ def through_the_pipeline(tmp_path, name, source, draft, keep, *options):
 
 
 def on_the_final(source, receipt, shape):
-    """The photo cut to the final: the pipeline trims the few edge pixels G did not draw."""
-    trim = receipt['steps'].get('g_first', {}).get('edge_trim') if receipt['verdict'] == 'DELIVER_G_DIRECT' else None
-    left, top = trim['px_trimmed_left_top_right_bottom'][:2] if trim else (0, 0)
-    photo = srgb_to_lab(load_rgb(source))[top:top + shape[0], left:left + shape[1]]
-    assert photo.shape == shape
+    photo = srgb_to_lab(load_rgb(source))
+    assert receipt['verdict'].startswith('DELIVER_LOOK') and photo.shape == shape      # nothing is trimmed: every pixel is the photo's
     return photo
 
 
@@ -220,17 +212,20 @@ NOISE = .4     # the finals are 8 bit, and the check sees each box's surrounding
 
 @pytest.mark.parametrize('case', ['b1_03', 'b1_04', 'b2_06', 'b2_08', 'b2_10', 'c1_04'])
 def test_main_route_leaves_no_trace_wherever_the_boxes_are(tmp_path, case):
+    """Twigs change nothing at all; a sign may stay lighter than its surroundings only as long as its box cannot be seen
+    (2026-12-30: on dark photos the clean grade left bright boxes, up to 16)."""
+    from redraw_checks import keep_edges
     source, draft, _ = real_g(case)
     boxes = some_boxes(case)
     direct = '--g-direct', '--g-draw=1'
-    plain_receipt, plain = through_the_pipeline(tmp_path, 'plain', source, draft, [], *direct)
-    receipt, final = through_the_pipeline(tmp_path, 'boxes', source, draft, [region('枝条', b) for b in boxes], *direct)
-    assert plain_receipt['verdict'] == receipt['verdict'] == 'DELIVER_G_DIRECT' and plain.shape == final.shape
-    restore, photo = receipt['steps']['g_first']['restore'], on_the_final(source, receipt, final.shape)
-    assert restore['worst'] is None or restore['worst'] <= LIMIT
-    assert len(restore['traces']) == len(boxes) and not restore['shows']
-    strengths = [trace(photo, plain, final, b) for b in boxes]
-    assert max(s[0] for s in strengths) <= LIMIT + NOISE, strengths
+    receipt, plain = through_the_pipeline(tmp_path, 'plain', source, draft, [], *direct)
+    twigs, final = through_the_pipeline(tmp_path, 'twigs', source, draft, [region('枝条', b) for b in boxes], *direct)
+    assert receipt['verdict'] == twigs['verdict'] == 'DELIVER_LOOK (main route)' and np.array_equal(plain, final)
+    signs = [region('匾额', b) for b in boxes]
+    _, final = through_the_pipeline(tmp_path, 'signs', source, draft, signs, *direct)
+    rgb = [picture(x) for x in (on_the_final(source, receipt, final.shape), final, plain)]
+    edges = keep_edges(rgb[0], rgb[1], signs, rgb[2])
+    assert max(e['step'] or 0 for e in edges) <= LIMIT + NOISE, edges
 
 
 @pytest.mark.parametrize('case', ['b1_05', 'b2_06'])
@@ -290,22 +285,16 @@ def with_a_mat(folder, case, dark=False):
 
 
 @pytest.mark.parametrize('route,options,verdict,lifted', [
-    ('direct', [], 'DELIVER_G_DIRECT', None),
-    ('dark draft', [], 'DELIVER_LOOK (G draft too dark)', True),
-    ('lettering shows', [], 'DELIVER_LOOK (a kept text or person would show as pasted)', False),
-    ('exhibit', ['--genre=museum'], 'DELIVER_LOOK (keep boxes cover > 40 % of the frame)', False),
+    ('normal draft', [], 'DELIVER_LOOK (main route)', None),
+    ('dark draft', [], 'DELIVER_LOOK (main route)', True),
+    ('exhibit', ['--genre=museum'], 'DELIVER_LOOK (keep boxes cover > 40 % of the frame)', None),
 ])
 def test_a_golden_mat_stays_golden_on_every_route(monkeypatch, tmp_path, route, options, verdict, lifted):
-    """2026-12-27, second phone run of the flower arrangement: G left the label out, the photo went to the look route, needed
-    no lift there, and that one way through had no rule for the mat's own colour: golden (85 degrees) came out pink (61)."""
+    """2026-12-27, second phone run of the flower arrangement: the mat's own colour, golden (85 degrees), came out pink (61)."""
     import sys
     import pipeline
     (source, draft), (y0, y1, x0, x1), (golden, brown) = with_a_mat(tmp_path, 'b1_05', route == 'dark draft')
     keep = []
-    if route == 'lettering shows':
-        hopeless(monkeypatch)
-        monkeypatch.setattr('g_first.tool', lambda name, *a: (__import__('ps_common').run_tool if name == 'keep_regions.py' else pipeline.tool)(name, *a))
-        keep = [region('展签', [.1, .1, .3, .3])]
     if route == 'exhibit':
         keep = [region('展品', [.1, .1, .9, .95])]
     params, out, receipt = tmp_path / 'p.json', tmp_path / 'o.png', tmp_path / 'r.json'

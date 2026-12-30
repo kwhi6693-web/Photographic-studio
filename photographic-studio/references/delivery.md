@@ -28,20 +28,16 @@ T3 没有代码环境，给不出 .jpg 链接，也没有单独的中间稿，�
 - 整张画面明显变暗或变亮时，直接说“整张压暗了”或“整张提亮了”，不能只说其中一处，例如只说“压暗了树影”。
 - 例：`灯光更暖，四周压暗了一点，左边的杂物裁掉了。`
 
-下面的路标、来源句、存图说明三项照抄模板原文，不缩短、不改写；只替换模板里明确标明按实际情况填写的部分（例如“按实际保护的东西写”）。
+下面的路标、来源句、存图说明三项照抄模板原文，不缩短、不改写；只替换模板里明确标明按实际情况填写的部分（例如“一句原因”）。
 
 ### 来源句（按回执标签选）
 
 | 回执标签 | 写给用户的话 |
 |---|---|
-| G 直出 + 细节贴回，有保护框 | `这张由 AI 重画，招牌和行人用回了原片。`（按实际保护的东西写） |
-| G 直出 + 细节贴回，没有保护框 | `这张由 AI 重画。` |
 | 原片像素 + G 光色 | `细节都来自原片，只借了 AI 的光和颜色。` |
 | N 直出，AI 稿没用上 | `AI 稿没达标，这张是直接在原片上修的。` |
 | N 直出，没调用 G | `这张没用 AI 重画，是直接在原片上修的。` |
 | G（T3，未检查） | `这张由 AI 直接重画，没和原片核对细节，文字和招牌请你看一眼。` |
-
-“用回了原片”只写回执 `restore.kept` 里的东西。`restore.released` 里的贴回会露痕迹，保留的是 AI 画面，不能写进去；`kept` 为空就按“没有保护框”写。
 
 ### 路标
 
@@ -88,8 +84,6 @@ README 让用户找 “save this one”，所以英文不能由模型自由翻�
 | 路标：AI 稿没用上 | `The AI draft above wasn't good enough and isn't being used. Don't save it. Save the finished photo below, marked "save this one".` |
 | 路标：多张 | `The pictures above are not the finished photos. Save the ones below marked "save this one".` |
 | 路标：一张，但上面有两张 AI 稿 | `The pictures above are not the finished photo. Save the one below marked "save this one".` |
-| G 直出，有保护框 | `This photo was redrawn by AI; the signs and people are from your original.`（按实际保护的东西写） |
-| G 直出，没有保护框 | `This photo was redrawn by AI.` |
 | 原片像素 + G 光色 | `All the detail is from your original; only the light and colour come from AI.` |
 | N 直出，AI 稿没用上 | `The AI draft wasn't good enough, so this photo was edited directly from your original instead.` |
 | N 直出，没调用 G | `This photo wasn't redrawn by AI—it was edited directly from your original.` |
@@ -110,7 +104,7 @@ README 让用户找 “save this one”，所以英文不能由模型自由翻�
 >
 > **成片（存这张）**：成片_01.jpg
 > 夕阳落在街道和海面上，远处的灰雾淡了，左边的杂物裁掉了。
-> 这张由 AI 重画，招牌和行人用回了原片。
+> 细节都来自原片，只借了 AI 的光和颜色。
 >
 > 中间稿（AI 画的，对照用）：中间稿_01.jpg
 >
@@ -154,7 +148,7 @@ README 让用户找 “save this one”，所以英文不能由模型自由翻�
 
 ## 成片尺寸
 
-- 只支持从手机相册上传照片。宿主会压缩上传的照片（实测长边约 1536 像素）。成片是 G 的像素，尺寸跟着对齐后的原片和构图裁切走；把收到的原片尺寸写进回执。**不提示用户改用文件方式上传。**
+- 只支持从手机相册上传照片。宿主会压缩上传的照片（实测长边约 1536 像素）。成片是原片的像素，尺寸跟着收到的原片和构图裁切走；把收到的原片尺寸写进回执。**不提示用户改用文件方式上传。**
 
 ## 如实
 

@@ -67,7 +67,7 @@ Photographic Studio sits in between: **one word, one finished photo**. It reads 
 
 ## 🔁 Input &amp; output
 
-**In a chat (the skill)** — input: one or more photos and one word. Output on the main route (tier T1), for each photo, in this order: the finished photo as a .jpg link marked "save this one", one sentence on what changed, and one sentence on whether AI redrew it; when an AI draft was used, that draft follows for comparison. How to save to Photos comes once, at the end. A delivery has this format:
+**In a chat (the skill)** — input: one or more photos and one word. Output on the main route (tier T1), for each photo, in this order: the finished photo as a .jpg link marked "save this one", one sentence on what changed, and one sentence on where its detail comes from; when an AI draft was used, that draft follows for comparison. How to save to Photos comes once, at the end. A delivery has this format:
 
 ```text
 you:  (photo of a street running down to the harbour)  fix
@@ -75,7 +75,7 @@ it:   The picture above is an AI draft. Don't save it. Save the finished photo b
 
       Finished photo (save this one): final_01.jpg
       Evening sun falls on the street and the sea, the grey haze in the distance is thinner, and the clutter on the left is cropped out.
-      This photo was redrawn by AI; the signs and people are from your original.
+      All the detail is from your original; only the light and colour come from AI.
 
       AI draft (for comparison): draft_01.jpg
 
@@ -91,7 +91,7 @@ On the main route (T1), with two or more photos in one message, it first checks 
 
 ```text
 $ python -m studio_engine.cli run original.jpeg out/
-{ "status": "done", "final": "out/final.png", "route": "G 直出 + 细节贴回", "seconds": 6.5, "cost_usd": 0.0 }
+{ "status": "done", "final": "out/final.png", "route": "原片像素 + G 光色", "seconds": 6.5, "cost_usd": 0.0 }
 steps: brief · G · draw 1 6.5 s
 ```
 
@@ -107,15 +107,15 @@ steps: brief · G · draw 1 6.5 s
 |---|---|
 | **Skill** | the `photographic-studio/` folder: instructions plus tools that an AI agent follows |
 | **Agent / host** | the AI app you chat with. Best is an **LLM agent with image generation** — it can look at a photo and edit it with its own image model — that can also run Python; with less, see *Capability tiers* |
-| **G** | the image model of your agent (or of an API). It makes a draft from the brief; usually that draft is delivered after alignment, with protected details pasted back from your original. For very dark photos, or when the draft itself comes out far too dark, only its light and colour are used |
-| **N** | this project's own tools: fixed rules, no AI; they align the draft, paste back protected details, crop and protect highlights — and make the photo on their own when no G draft is usable |
+| **G** | the image model of your agent (or of an API). It makes a draft from the brief; only the light and colour of that draft are used; every detail of the finished photo is from your original |
+| **N** | this project's own tools: fixed rules, no AI; they align the draft, put its light and colour onto your original, crop and protect highlights — and make the photo on their own when no G draft is usable |
 | **Director's brief** | what the agent writes after reading the photo: point of interest and style, subject, 2–4 light-and-colour moves (the first is always the key light), protected areas, crop |
-| **Label** | how a photo was made: `G direct + detail restore` (default) · `original pixels + G light & colour` (very dark photos, large protected areas, a draft that is far too dark, or when G direct fails) · `N direct` (no usable G draft) · `+ reframe` when cropped. Shown only in the receipt |
+| **Label** | how a photo was made: `original pixels + G light & colour` (default) · `N direct` (no usable G draft) · `+ reframe` when cropped. Shown only in the receipt |
 | **Receipt** | the record of one photo: protected areas, check results, which G draft was used. Not shown by default; say `show receipt` to get it |
 | **Capability tiers** | what the skill does when your agent can't edit images or run Python (T1–T4, below) |
 | **Engine** | the same pipeline as a Python program, using model APIs with your own key (developers) |
 | **Replay** | an engine test mode that answers from recorded real runs instead of calling a paid model |
-| **Route** | (engine) how the photo was made, in the same words as the skill's receipt: `G 直出 + 细节贴回` (AI draft with your details pasted back), `原片像素 + G 光色` (your pixels with the AI's light and colour) or `N 直出` (no AI picture) |
+| **Route** | (engine) how the photo was made, in the same words as the skill's receipt: `原片像素 + G 光色` (your pixels with the AI's light and colour) or `N 直出` (no AI picture) |
 
 ---
 
@@ -143,15 +143,14 @@ Composition   : trim the clutter on the left edge so the street leads to the sea
 
 **4 · One command** — The project's own tools (N) take over. Which way the photo goes depends on what they find:
 
-- **Very dark photo, or protected areas over 40% of the frame** (checked on both drafts): it first tries the original-pixels route — **every pixel comes from your original**, only G's light and colour are taken. If that works, the photo is done; if not, it carries on as below.
-- **Normal case**: it aligns the draft and, separately, checks that the raw draft still shows the same scene as your original. Then it pastes the protected details back from your original's pixels, trims edges G didn't paint, crops, and protects the highlights.
-- **First draft is a collage, is re-framed, can't be aligned, has day and night light swapped, or has large new areas of pure white or black** (`REDRAW_G` in the receipt): the agent draws a second draft.
-- **The draft is far darker than your original**: it switches to the original-pixels route with the same draft; no second draft is drawn.
-- **G direct fails outright** (on the second draft, or any other hard failure): it tries the original-pixels route, and if that can't be done either, a tools-only quick N edit. If the second draft still has day and night swapped, or large new white or black areas, it goes straight to the quick N edit.
+- **Every photo**: it aligns the draft and checks that it still shows the same scene at the same time of day. Then it puts the draft's light and colour onto your original — **every pixel comes from your original** — crops, and protects the highlights.
+- **How much light is taken**: in most photos the subject follows the draft's light and colour. Dark photos and museum exhibits only take its overall tone.
+- **First draft is a collage, is re-framed, can't be aligned, has day and night light swapped, or gives a photo that fails the final checks** (`REDRAW_G` in the receipt): the agent draws a second draft.
+- **The second draft fails as well**: a tools-only quick N edit, made straight from your original.
 
-Report-only checks (redrawn texture, invented detail in dark areas, halos or a glowing sky) are only noted in the receipt; the photo is still delivered.
+Darkness, colour and texture of the draft are only noted in the receipt; the photo is still delivered.
 
-**5 · One photo** — First comes the finished photo as a .jpg link marked "save this one", then one sentence on what changed and one on whether AI redrew it. When an AI draft was used, that draft follows for comparison. On iPhone, tap the finished photo to save it to Files, open it there, then **Share → Save Image** puts it in Photos.
+**5 · One photo** — First comes the finished photo as a .jpg link marked "save this one", then one sentence on what changed and one on where its detail comes from. When an AI draft was used, that draft follows for comparison. On iPhone, tap the finished photo to save it to Files, open it there, then **Share → Save Image** puts it in Photos.
 
 All of this happens **without stopping to ask you**. If nothing works, it says so plainly instead of handing you a bad photo.
 
@@ -272,7 +271,7 @@ It looks at what the host can do first, then decides how to work:
 
 | Tier | Host can… | How the photo is made |
 |:--:|---|---|
-| **T1** | edit images with a model **and** run Python | G direct + detail restore, or original pixels + G light &amp; colour; quick N direct if no G draft is usable |
+| **T1** | edit images with a model **and** run Python | original pixels + G light &amp; colour; quick N direct if no G draft is usable |
 | **T2** | run Python only | quick N direct (deterministic, no AI) |
 | **T3** | edit images with a model only | the model's edit; its details are not checked against your original, so you are asked to look at any text and signs yourself |
 | **T4** | neither | says in one line that it can't edit photos here |
@@ -295,7 +294,7 @@ It looks at what the host can do first, then decides how to work:
 
 **Will it retouch portraits?** No. People as the main subject are out of scope.
 
-**Will it change what is in my photo?** The aim is not to add or remove anything, and the frame is never extended (it may straighten, correct perspective or crop where that presents the photo better). When your agent can run code, the protected text, signs, people and exhibits are put back from your original; elsewhere, an AI redraw can still differ in small ways, and leaves can look AI-made when you zoom in (a known issue). When it can't run code (T3), that step isn't available, so please check the photo yourself.
+**Will it change what is in my photo?** The aim is not to add or remove anything, and the frame is never extended (it may straighten, correct perspective or crop where that presents the photo better). When your agent can run code, every detail comes from your original; only light and colour change. When it can't run code (T3), that step isn't available, so please check the photo yourself.
 
 **What if I don't like the result?** Say what's wrong in a few words (`too warm`, `a bit clearer`): it rewrites the brief and redoes the photo.
 
@@ -314,7 +313,7 @@ Two ways in. Both run the same route with the same tools in `photographic-studio
 | | Skill in an LLM agent with image generation (`photographic-studio/`) | Engine (`engine/`) |
 |---|---|---|
 | Status | in daily use | prototype, waiting for an API key |
-| Route | latest: G direct + detail restore, or original pixels + G light &amp; colour | the same |
+| Route | latest: original pixels + G light &amp; colour | the same |
 | Who runs the steps | the agent, reading `SKILL.md` | code |
 | G (image model) | the host's built-in image tool | an image-editing API (OpenAI / Gemini, set in `config.toml`) |
 | Good for | editing photos today | batch evaluation, full-size output where the detail is the original's, the future app's back end |
@@ -330,11 +329,11 @@ photographic-studio/          ← the skill itself (install this folder)
 ├── references/               ← reading, story & style, physics, reframe rules, delivery, capability tiers
 │   └── genres/               ← one page per genre: architecture · street · landscape · garden · night · interior · still life
 ├── optional/                 ← tools (numpy · Pillow · OpenCV, with a no-OpenCV fallback)
-│   ├── pipeline.py           ← one command after the G draft: align, restore, crop, protect highlights, receipt
+│   ├── pipeline.py           ← one command after the G draft: align, light & colour, crop, protect highlights, receipt
 │   ├── look_route.py         ← original pixels + G light & colour
 │   ├── quick_n.py            ← deterministic edit when there is no usable G draft
-│   ├── keep_regions.py       ← pastes protected details back from the original
-│   ├── seamless.py           ← puts them back without a visible join, and checks it
+│   ├── subject_light.py      ← light on the subject for photos that are not dark
+│   ├── photo_grade.py        ← overall tone for dark photos and exhibits
 │   ├── keep_preview.py       ← draws the protected boxes for checking
 │   ├── reframe.py            ← crop, straighten, perspective
 │   ├── check_g_output.py     ← scene-match check: blocks a draft that no longer matches the photo

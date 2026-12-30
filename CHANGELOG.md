@@ -1,5 +1,27 @@
 # Changelog
 
+## 未发布 / Unreleased
+
+成片不再使用 AI 画的画面。细节全部是原片的像素，只借 AI 稿的光和颜色，AI 味降到最低。
+
+- 不太暗的照片：主体跟着 AI 稿的光色走，墙面、砖瓦保持原片本色，蓝天用原片加平滑的渐变（`optional/subject_light.py`）。
+- 较暗的照片和展品：只学 AI 稿的整体影调，不留脏影，近黑的木头提亮后不发灰（`optional/photo_grade.py`）。展品要加 `--genre=museum`。
+- 招牌、匾额不比原片暗；如果这样会露出框的边，就跟着周围走。
+- AI 稿和原片不是同一画面或同一时段时，先补抽一次，再不行才用快速 N。
+- 交付的话：不再出现“这张由 AI 重画”，改为“细节都来自原片，只借了 AI 的光和颜色”。没有代码环境（T3）时不变。
+- 引擎：白天的照片也能还原到原图尺寸。
+- 已知限制：较暗、偏灰的照片，成片可能仍然偏灰；还没有做过与 v1.6.9 的正式盲测。
+
+Finals no longer use the picture the AI drew. Every detail is the original's own pixels; only light and colour come from the AI draft.
+
+- Photos that are not dark: the subject follows the draft's light and colour, walls and tiles keep their own, a blue sky is the photo's with a smooth gradient (`optional/subject_light.py`).
+- Darker photos and exhibits: only the draft's overall tone is used, without smudges, and near-black wood does not turn grey when lifted (`optional/photo_grade.py`). Exhibits need `--genre=museum`.
+- Signs and plaques never get darker than in the original, unless that would show the edge of the box; then they follow their surroundings.
+- A draft of another scene or time of day is drawn again once before quick N is used.
+- Delivery text: "This photo was redrawn by AI" is gone; it now says that all the detail is from your original. Hosts without code (T3) are unchanged.
+- Engine: daylight photos also come back at the size they were shot.
+- Known limits: a darker, greyish photo may stay greyish; there is no formal blind test against v1.6.9 yet.
+
 ## v1.6.9
 
 手机出片更快，读片参考去掉旧说法，引擎换到当前路线。画质没有变化，G 提示词与 v1.6.8 一字不差。

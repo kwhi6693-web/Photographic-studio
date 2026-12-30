@@ -59,7 +59,7 @@ def sky_scene():
     height, width = 900, 700
     y = np.linspace(0, 1, height)[:, None] * np.ones((1, width))
     photo = np.stack([.33 + .1 * y, .56 + .1 * y, .88 + .05 * y], -1).astype(np.float32)
-    draft = np.stack([.02 + .2 * y, .15 + .25 * y, .40 + .3 * y], -1).astype(np.float32)
+    draft = np.stack([.08 + .2 * y, .27 + .25 * y, .54 + .3 * y], -1).astype(np.float32)
     for picture in (photo, draft):
         picture[250:, 400:] = .05                         # a black facade
         picture[700:] = .3
@@ -76,6 +76,40 @@ def test_blue_sky_beside_a_black_facade_has_no_band_rim_or_blotch():
     assert np.abs(got - wanted).max() < 4
     across = got.mean(0)
     assert np.abs(across - across.mean(0)).max() < 1.5
+
+
+def test_near_black_wood_that_is_lifted_keeps_its_colour():
+    """2026-12-30: the cabinet beside the window was lifted from L* 2 to 4 without any colour and looked grey."""
+    photo, _, final = wood()
+    before, after = (srgb_to_lab(x)[250:350, 100:300].reshape(-1, 3).mean(0) for x in (photo, final))
+    assert after[0] > 1.3 * before[0] and np.hypot(*after[1:]) > 1.3 * np.hypot(*before[1:])
+
+
+def wood():
+    photo = np.full((400, 400, 3), .45, np.float32)
+    photo[200:] = [.045, .018, .012]
+    draft = photo.copy()
+    draft[200:] = [.10, .042, .026]
+    return photo, draft, photo_grade.grade(photo, draft)[0]
+
+
+@pytest.mark.parametrize('case', ['b2_06', 'b2_10'])
+def test_burnt_or_black_patches_in_the_draft_do_not_reach_the_final(case, tmp_path):
+    """g_first.py used to ask for a redraw here; now G's own pixels are not used, so the draft is good enough."""
+    from g_first import align_g
+    from ps_common import load_rgb, save_png
+    from redraw_checks import clipping
+    source = next((REAL / case).glob('original.*'))
+    photo = load_rgb(source)
+    draft = align_g(photo, load_rgb(REAL / case / 'g.png'))[0]
+    h, w = draft.shape[:2]
+    draft[int(.35 * h):int(.65 * h), int(.1 * w):int(.45 * w)] = 1
+    draft[int(.35 * h):int(.65 * h), int(.55 * w):int(.9 * w)] = 0
+    save_png(draft, tmp_path / 'g.png')
+    (tmp_path / 'p.json').write_text('{}')
+    run = run_tool('pipeline.py', source, tmp_path / 'g.png', tmp_path / 'p.json', tmp_path / 'o.png', tmp_path / 'r.json', '--g-direct', '--g-draw=2')
+    assert run.returncode == 0, run.stderr[-500:]
+    assert clipping(photo, load(tmp_path / 'o.png'))['reason'] is None
 
 
 def test_what_gets_lighter_does_not_wash_out():

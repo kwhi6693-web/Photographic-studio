@@ -285,9 +285,6 @@ def test_command_line_limit_beats_params_through_pipeline(tmp_path):
                      '--ghost-residual-limit=0.05')
     setting = result['steps']['g_first']['ghost_residual_limit']
     assert setting == {'value': 0.05, 'source': 'command_line'}
-    ghost = next(h for h in result['steps']['g_first']['physics_final']['hints']
-                 if isinstance(h, dict) and 'ghost_raw' in h)   # v1.5.0: g-direct reports only the final check
-    assert ghost['ghost_residual_limit'] == 0.05
 
 
 @pytest.mark.parametrize('tool_name', ['pipeline.py', 'g_first.py'])
@@ -305,11 +302,9 @@ def test_out_of_range_command_line_limit_exits_nonzero(tmp_path, tool_name):
 def test_direct_delivers_without_texture(tmp_path):
     source, generated, params = real_g('b1_05')   # v1.6.3: b1_02 is very dark and goes to the look route
     output, receipt = tmp_path / 'direct.png', tmp_path / 'direct.json'
-    result = run_cli('pipeline.py', source, generated, params, output, receipt, '--g-direct')
+    # 2026-12-30: the pipeline delivers the photo's own pixels; g_first.py can still render a draft by itself
+    result = run_cli('g_first.py', source, generated, params, output, receipt, '--g-direct')
     steps = result['steps']['g_first']
-    assert set(result['steps']) == {'look_trigger', 'g_first'}   # v1.6.3: the trigger is computed and recorded
-    assert not result['steps']['look_trigger']['straight_to_look']
-    assert result['backend'] == ('cvlite' if LITE else 'opencv')
     assert steps['mode'] == 'g-direct' and steps['g_draw'] == 1
     assert steps['texture'] == 'OFF_G_DIRECT'
     assert steps['verdict'] == 'DELIVER_G_DIRECT'

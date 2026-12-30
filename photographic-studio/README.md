@@ -8,11 +8,10 @@
 2. **核对框位**：`keep_preview.py` 把 keep 框画在原片上，看一眼确认盖准。
 3. **G 出片**：一次只给 G 一张原片，提示词由提升动作和自然光要求组成；对照原片查 keep 框外有无明确的结构画崩。
 4. **一条命令收尾**：`pipeline.py --g-direct --g-draw=1`（第 2 张写 `--g-draw=2 --g-prev=第1张G`，可加 `--redraw-reason`；`--g-draw` 每次都写，回执 `summary.g_draw` 只记命令里写明的值）。分流：
-   - 原片极暗或 keep 超过画面 40%（两稿都判断）：先尝试“原片像素 + G 光色”（`look_route.py`），裁切和高光保护后的候选通过检查才交付；
-   - G 稿比原片暗太多（`too_dark`，v1.6.8）：不补抽，直接用这张 G 稿改走“原片像素 + G 光色”；
-   - 一般情况：对齐，另对原始 G 稿做场景对应检查，两个只读哨兵（纹理重画、暗部脑补），把 keep 贴回原片像素、裁掉 G 没画到的窄边、构图裁切、高光保护，几秒钟完成；色彩倍数和物理检查只记录；
-   - 第 1 张有明确结构画崩，或命令判定场景不符、对不齐、日夜光色颠倒或新增大片死白死黑时，补抽第 2 张；
-   - 第 2 张仍有 `time_shift` 或 `clipping` 时直走快速 N。其他 G 直出硬故障：先试“原片像素 + G 光色”，做不成再快速 N 直出；仍失败时如实报告（`STOP`）。
+   - 每张照片：对齐并检查 G 稿和原片是不是同一画面、同一时段，然后走“原片像素 + G 光色”（`look_route.py`）。细节全部是原片的，只借 G 的光和颜色；裁切和高光保护后的候选通过检查才交付；
+   - 不太暗的照片，主体跟着 G 的光色走（`subject_light.py`）；较暗的照片和展品只学整体影调（`photo_grade.py`）；
+   - 第 1 张有明确结构画崩，或命令判定场景不符、对不齐、日夜光色颠倒，或候选没通过检查时，补抽第 2 张；
+   - 第 2 张仍不行时快速 N 直出；仍失败时如实报告（`STOP`）。
 5. **交付一张成片 + 用到的中间稿**（.jpg 链接）：成片写着“存这张”，再用人话说改了什么、有没有用 AI 画面；看点、风格和标签只写在回执里（`references/delivery.md`）。要求非生成式时用 `--quick-n`，不用 G。
 6. **批量核对**（v1.6.5，T1 主线）：一条消息 2 张以上时，`batch_check.py start` 开头核对张数，`end` 结尾逐张核对回执和成片 .jpg；回执里的 `summary` 块记录尺寸、标签、用了第几张 G 和缺失字段。
 
@@ -23,8 +22,8 @@ v1.4 的旧默认路线（光色迁移 + 多轮调色）已移出安装包，归
 - `SKILL.md`：唯一的执行说明。
 - `references/`：读片（`story_style.md`、`craft_reading.md`）、七类题材（`genres/`）、构图（`reframe_rules.md`）、自然光物理（`physics.md`）、宿主分级（`capability_tiers.md`）、交付（`delivery.md`）。
 - `optional/`：工具（需要 numpy、Pillow；没有 OpenCV 时由 `cvlite.py` 代替，结果相同）。
-  - `pipeline.py --g-direct`：主线，内部调用 `g_first.py`（对齐、场景检查 `check_g_output.py`、哨兵 `sentinel.py`、贴回 `keep_regions.py`、构图 `reframe.py`、高光保护 `n_trim.py`、物理记录 `physics_check.py`；对齐用到 `look_transfer.py` 的配准函数）。
-  - `look_route.py`（v1.6.3）：“原片像素 + G 光色”，由 `pipeline.py --g-direct` 在极暗原片、大面积 keep、G 稿过暗或 G 直出失败时自动调用（内部用 `look_transfer.py`；`look_finish.py` 收尾：防过暗、不发灰、暗部不串色）。
+  - `pipeline.py --g-direct`：主线，内部调用 `g_first.py`（对齐、场景检查 `check_g_output.py`；对齐用到 `look_transfer.py` 的配准函数）和 `look_route.py`（出成片、构图 `reframe.py`、高光保护 `n_trim.py`）。
+  - `look_route.py`：“原片像素 + G 光色”，每张用到 G 的成片都由它出（内部用 `look_transfer.py`、`look_finish.py`、`subject_light.py`、`photo_grade.py`）。
   - `pipeline.py --quick-n`（`quick_n.py`）：快速 N 直出，内部调用 `grade.py`、`reframe.py`、`n_trim.py`。
   - `batch_check.py`（v1.6.5）：批量时核对张数与交付，只报不改。
   - `keep_preview.py`：框位预览；`to_jpeg.py`：交付用 JPEG；`selfcheck.py`：自检；`ps_common.py`、`cvlite.py`：公用函数。
@@ -53,7 +52,7 @@ v1.4 的旧默认路线（光色迁移 + 多轮调色）已移出安装包，归
 
 - 评判人只有一位，样本小；跨题材（日出日落、宠物、花卉微距、雪景雾景）还没测过。
 - 同一张照片复跑时，G 稿可能变化。
-- 枝叶放大有 AI 味：走“G 直出”时，AI 重画的枝叶、松针和远树放大看会发糊、像油画。
+- 展品没有加 `--genre=museum` 时，瓷器、玻璃上可能留下脏影或发白。
 - 原片极暗时走“原片像素 + G 光色”，暗部提亮受限，成片可能和原片差别不大。这是 2026-11-30 会诊的单样本观察，是否在其他极暗照片上复现待验证（见仓库 `docs/experiments/`）。
 - 成片尺寸受宿主上传压缩限制（长边约 1536 像素）。
 - 不能复现历史上某次生成的确切结果；复现的是决策方法、约束和检查。

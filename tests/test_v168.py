@@ -1,5 +1,5 @@
-"""v1.6.8: colour tags are read (Display P3 -> sRGB); untagged and sRGB photos keep the v1.6.7 pixels on G direct and quick
-N, and on the look route all but the stray dark colours that look_finish.py takes back."""
+"""v1.6.8: colour tags are read (Display P3 -> sRGB); an sRGB tag changes nothing, and quick N
+still delivers the v1.6.7 pixels."""
 import json
 import subprocess
 import sys
@@ -11,14 +11,14 @@ import pytest
 from conftest import ROOT, run_tool
 from ps_common import load_rgb
 from test_v165 import run_pipeline
-from test_v167 import assert_only_the_look_finish_changed, baseline_v167, save_untagged, standard_srgb  # noqa: F401  (baseline_v167 is a fixture)
+from test_v167 import baseline_v167, save_untagged, standard_srgb  # noqa: F401  (baseline_v167 is a fixture)
 
 FIXTURES = ROOT / 'tests' / 'fixtures'
 P3 = [FIXTURES / 'real' / '03_canal.jpg', FIXTURES / 'real' / '01_building.png',
       FIXTURES / 'real_g' / 'b2_01' / 'original.jpeg', FIXTURES / 'improve' / '10_cafe_counter.jpg']
 UNCHANGED = {'untagged': ('b2_07',), 'srgb': ('b1_03', 'b1_05')}
 ROUTES = {
-    'g-direct': ({}, ['--g-direct', '--g-draw=1'], 'DELIVER_G_DIRECT'),
+    'g-direct': ({}, ['--g-direct', '--g-draw=1'], 'DELIVER_LOOK (main route)'),
     # keep boxes over 40 % of the frame send any photo to "original pixels + G light and colour"
     'look': ({'keep': [{'what': 'test', 'box': [0, 0, .8, .8], 'mode': 'content'}]},
              ['--g-direct', '--g-draw=1'], 'DELIVER_LOOK'),
@@ -31,40 +31,45 @@ def pixels(path):
         return np.asarray(image.convert('RGB'))
 
 
-def compare_with_v167(tmp_path, baseline, route, source, old_source, draft):
+def deliver(tmp_path, name, route, source, draft):
     values, options, verdict = ROUTES[route]
-    params = tmp_path / 'params.json'
+    params, out = tmp_path / 'params.json', tmp_path / f'{name}.png'
     params.write_text(json.dumps(values))
-    new, old = tmp_path / 'new.png', tmp_path / 'old.png'
-    result = run_pipeline(source, draft or source, params, new, tmp_path / 'r.json', *options)
-    before = subprocess.run([sys.executable, '-B', str(baseline), *map(str, (old_source, draft or old_source, params, old)),
-                             *options], capture_output=True, text=True, check=True)
+    result = run_pipeline(source, draft, params, out, tmp_path / 'r.json', *options)
     assert result['verdict'].startswith(verdict), result['verdict']
-    assert json.loads(before.stdout)['verdict'] == result['verdict']
-    if route == 'look':
-        with Image.open(new) as after, Image.open(old) as reference:
-            assert after.size == reference.size
-            assert_only_the_look_finish_changed(result, after, reference)
-    else:
-        assert np.array_equal(pixels(new), pixels(old))
+    return pixels(out)
+
+
+def quick_n_v167(tmp_path, baseline, source, draft):
+    (tmp_path / 'params.json').write_text('{}')
+    subprocess.run([sys.executable, '-B', str(baseline), *map(str, (source, draft, tmp_path / 'params.json', tmp_path / 'old.png')),
+                    '--quick-n'], capture_output=True, text=True, check=True)
+    return pixels(tmp_path / 'old.png')
 
 
 @pytest.mark.parametrize('route', ROUTES)
 @pytest.mark.parametrize('tag,case', [(tag, case) for tag, cases in UNCHANGED.items() for case in cases])
-def test_untagged_and_srgb_photos_keep_v167_pixels(tmp_path, baseline_v167, route, tag, case):  # noqa: F811
+def test_an_srgb_tag_changes_nothing_and_quick_n_keeps_v167_pixels(tmp_path, baseline_v167, route, tag, case):  # noqa: F811
     folder = FIXTURES / 'real_g' / case
     source = folder / 'original.jpeg'
     assert bool(Image.open(source).info.get('icc_profile')) == (tag == 'srgb')
-    compare_with_v167(tmp_path, baseline_v167, route, source, source, folder / 'g.png')
+    final = deliver(tmp_path, 'final', route, source, folder / 'g.png')
+    untagged = save_untagged(ImageOps.exif_transpose(Image.open(source)).convert('RGB'), tmp_path / 'untagged.png')
+    assert np.array_equal(final, deliver(tmp_path, 'plain', route, untagged, folder / 'g.png'))
+    if route == 'quick-n':
+        assert np.array_equal(final, quick_n_v167(tmp_path, baseline_v167, source, folder / 'g.png'))
 
 
 @pytest.mark.parametrize('route', ROUTES)
-def test_p3_photo_equals_v167_on_the_converted_original(tmp_path, baseline_v167, route):  # noqa: F811
+def test_p3_photo_equals_the_converted_original(tmp_path, baseline_v167, route):  # noqa: F811
     folder = FIXTURES / 'real_g' / 'b2_02'
     source = folder / 'original.jpeg'
     converted = save_untagged(standard_srgb(source), tmp_path / 'converted.png')
     assert not np.array_equal(pixels(source), pixels(converted))
-    compare_with_v167(tmp_path, baseline_v167, route, source, converted, folder / 'g.png')
+    final = deliver(tmp_path, 'final', route, source, folder / 'g.png')
+    assert np.array_equal(final, deliver(tmp_path, 'plain', route, converted, folder / 'g.png'))
+    if route == 'quick-n':
+        assert np.array_equal(final, quick_n_v167(tmp_path, baseline_v167, converted, folder / 'g.png'))
 
 
 @pytest.mark.parametrize('source', P3, ids=lambda p: p.parent.name + '-' + p.stem)

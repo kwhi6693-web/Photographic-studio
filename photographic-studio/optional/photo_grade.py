@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Photographic Studio (trial) - photo grade: the photo's own pixels, toned the way a retoucher would in a raw developer.
+"""Photographic Studio - photo grade: the photo's own pixels, toned the way a retoucher would in a raw developer.
 The G draft is only read as a colour sample: one tone curve, one broad shift per colour family, how much mid-scale contrast.
 No step looks at G more finely than about 5 % of the frame, so nothing G drew can reach the picture.
 Used by look_route.py, never by hand, for the photos subject_light.py is not for: dark ones and exhibits.
@@ -24,6 +24,7 @@ REGION, REGION_SKY, CONTRAST_REGION = .07, .06, .05        # width of the blur, 
 HUE_TURN = np.radians(7)
 CONTRAST_MAX = 1.7
 SHADOW_FLOOR = .60
+BOTH_REGION, BOTH_COLOUR = .03, 2.2
 DARK_FLOOR = .55         # no place ends below this share of the photo's L* (the owner's limit since v1.6.3)
 
 
@@ -125,6 +126,16 @@ def grade(original, aligned, coverage=None, signs=()):
     energy = [broad(x * x, painted, CONTRAST_REGION * longest) + 1 for x in (mine, theirs)]
     gain = np.clip(np.sqrt(np.maximum(energy[1], 1) / np.maximum(energy[0], 1)), 1, CONTRAST_MAX)
     out[..., 0] += (gain - 1) * np.clip(mine, -25, 18) * land
+
+    # one curve serves the whole frame: a place it leaves darker or greyer than both the photo and G gets the difference back.
+    # The photo's own colour counts as deeper by as much as the place was lifted: near-black wood lifted without it turns grey
+    light = [broad(x[..., 0], painted, BOTH_REGION * longest) for x in (photo, draft, out)]
+    lack = np.maximum(np.minimum(light[0], light[1]) - light[2], 0) * land * painted
+    colour = [broad(np.hypot(x[..., 1], x[..., 2]), painted, BOTH_REGION * longest) for x in (photo, draft, out)]
+    raised = np.clip((light[2] + lack) / np.maximum(light[0], 1), 1, BOTH_COLOUR)
+    faded = np.clip(np.minimum(colour[0] * raised, colour[1]) / np.maximum(colour[2], 1), 1, BOTH_COLOUR)
+    out[..., 0] += lack * np.clip(L / np.maximum(light[0], 1), 0, 1.5)            # in step with the photo: black stays black
+    out[..., 1:] *= (1 + (faded - 1) * land * painted * (1 - ramp(own, 8, 16)))[..., None]       # vivid places had theirs above
 
     # what the sun hits stays lit
     out[..., 0] += np.maximum(L * .97 - out[..., 0], 0) * ramp(L, 60, 80) * land

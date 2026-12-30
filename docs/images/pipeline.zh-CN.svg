@@ -36,7 +36,7 @@
       <rect x="780" y="54" width="220" height="192" rx="14" fill="url(#card)" stroke="#2c3446"/>
       <g transform="translate(890,88)" fill="none" stroke="#e9c46a" stroke-width="2.5"><path d="M0,-22 L0,20 M-14,20 L14,20 M-22,-14 L22,-14"/><path d="M-22,-14 L-30,4 L-14,4 Z M22,-14 L14,4 L30,4 Z"/></g>
       <text x="890" y="150" text-anchor="middle" font-size="22" fill="#f3eee4" font-weight="600">检查与收尾</text>
-      <text x="890" y="182" text-anchor="middle" font-size="15" fill="#a9b1c3">细节贴回 · 裁切</text>
+      <text x="890" y="182" text-anchor="middle" font-size="15" fill="#a9b1c3">原片像素 + AI 光色 · 裁切</text>
       <text x="890" y="206" text-anchor="middle" font-size="15" fill="#a9b1c3">不造光 · 不删光</text>
     </g>
     <g>
@@ -52,7 +52,7 @@
       <line x1="752" y1="150" x2="776" y2="150"/>
       <line x1="1002" y1="150" x2="1026" y2="150"/>
     </g>
-    <text x="640" y="278" text-anchor="middle" font-size="14" fill="#6f7a90">原片极暗或保护区超过 40%：两张 G 稿都先试原片像素 + G 光色——成功即出片，不成功继续检查。</text>
-    <text x="640" y="302" text-anchor="middle" font-size="14" fill="#6f7a90">第 1 张是拼图、构图变了、对不齐、日夜光色颠倒或新增大片死白死黑（REDRAW_G）：补抽第 2 张。G 直出失败：该路线 → N 直出；都不行会如实说明。</text>
+    <text x="640" y="278" text-anchor="middle" font-size="14" fill="#6f7a90">每张照片：G 稿先对齐、检查，再只把它的光和颜色用到原片像素上。</text>
+    <text x="640" y="302" text-anchor="middle" font-size="14" fill="#6f7a90">第 1 张是拼图、构图变了、对不齐或日夜光色颠倒（REDRAW_G）：补抽第 2 张。还不行 → N 直出；都不行会如实说明。</text>
   </g>
 </svg>

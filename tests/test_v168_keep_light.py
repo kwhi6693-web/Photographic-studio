@@ -81,7 +81,7 @@ def test_real_photo_with_twig_boxes_is_the_same_as_without(tmp_path, case):
     paths = source, darker(source, draft, tmp_path / 'dark.png')
     free, plain = look(paths, [], tmp_path / 'free.png')
     steps, boxed = look(paths, [keep('枝梢', [.2, .1, .45, .35]), keep('果实', [.5, .5, .8, .7])], tmp_path / 'boxed.png')
-    assert free['dark_floor']['lifted'] and np.array_equal(plain, boxed)
+    assert ('photo_grade' in free or free['dark_floor']['lifted']) and np.array_equal(plain, boxed)
 
 
 @pytest.mark.parametrize('what,sign', [
