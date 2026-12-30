@@ -223,7 +223,9 @@ def run(source, drafts, params, output, reason, genre=None):
             return steps
         lab_photo, lab_final = srgb_to_lab(photo), srgb_to_lab(protected)
         held, area = hold(lab_photo, lab_final)
-        found = subject_light.blue_sky(lab_photo) if area and (steps.get('subject_light') or steps.get('photo_grade') or {}).get('blue_sky') else None
+        found = None
+        if area and (steps.get('subject_light') or steps.get('photo_grade') or {}).get('blue_sky'):
+            found = subject_light.blue_sky(lab_photo) or subject_light.fading_sky(lab_photo)
         if found is not None:                   # the sky has its own smooth gradient already; holding patches of it left blotches
             held = lab_final + (held - lab_final) * (1 - found[1][..., None])
         steps['own_colour'] = {'changed_area': round(area, 4)}

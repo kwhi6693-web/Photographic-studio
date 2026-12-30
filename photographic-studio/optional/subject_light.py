@@ -24,6 +24,9 @@ from ps_common import blur, guided, lab_to_lin, srgb_to_lab, to_srgb
 
 DARK_FLOOR = .55
 OPEN_SKY = .35
+DUSK_AREA, DUSK_FADE, DUSK_SAME = .12, 8, .8
+HAZE = 6, 26
+DUSK_SHARE = .75     # how much of G's change of colour a dusk sky takes
 MIN_MEDIAN = 20.0     # 27 photos: every stained exhibit but two was darker, every garden and building brighter
 
 
@@ -71,6 +74,12 @@ def blue_sky(lab):
     core = np.isin(places, [i for i, size in zip(ids, sizes) if i > 0 and size > .003 * L.size and i in high])
     if core.mean() < .03:
         return None
+    alpha = outline(lab, core, s)
+    return (core.astype(np.float32), alpha) if open_edge(lab, alpha > .5) <= OPEN_SKY else None
+
+
+def outline(lab, core, s):
+    """alpha for a sky whose sure part is core."""
     core = core.astype(np.float32)
     reach = 14 * s
     near = blur(core, reach)
@@ -83,14 +92,62 @@ def blue_sky(lab):
     line = front_colour - sky_colour
     share = ((lab - sky_colour) * line).sum(-1) / ((line * line).sum(-1) + 1e-3)
     alpha = np.where(beside > .02, 1 - np.clip(share, 0, 1), 1 - ramp(apart, 7, 20)) * ramp(near, .002, .02)
-    alpha = np.maximum(core, alpha).astype(np.float32)
-    return (core, alpha) if open_edge(lab, alpha > .5) <= OPEN_SKY else None
+    return np.maximum(core, alpha).astype(np.float32)
+
+
+def fading_sky(lab):
+    """(core, alpha) of a sky at dusk or dawn: a large area at the top edge without a single step in it, cool above and warmer
+    towards the horizon. Such a sky fades through grey, so no colour rule finds all of it. A wall or a screen is warm or grey
+    all over, and is refused."""
+    s = max(lab.shape[:2]) / 1536
+    L = lab[..., 0]
+    calm = [soft(lab[..., c], 2.5 * s) for c in range(3)]
+    k = max(1, round(5 * s))
+    step = np.zeros_like(L)
+    for x in calm:
+        wide = np.pad(x, k, 'edge')
+        step += (wide[k:-k, 2 * k:] - wide[k:-k, :-2 * k]) ** 2 + (wide[2 * k:, k:-k] - wide[:-2 * k, k:-k]) ** 2
+    clear = (soft(np.abs(L - soft(L, 2 * s)), 3 * s) < 1.2) & (L > 25) & (step < 16)
+    _, places = cv2.connectedComponentsWithStats(clear.astype(np.uint8))[:2]
+    ids, sizes = np.unique(places, return_counts=True)
+    high = np.unique(places[:max(4, L.shape[0] // 50)])
+    core = np.isin(places, [i for i, size in zip(ids, sizes) if i > 0 and size > .05 * L.size and i in high])
+    if core.mean() < DUSK_AREA:
+        return None
+    rows = np.flatnonzero(core.any(1))
+    top, foot = (np.median(calm[2][part][core[part]]) for part in
+                 (slice(rows[0], rows[0] + max(1, len(rows) // 6)), slice(rows[-1] - max(1, len(rows) // 6), rows[-1] + 1)))
+    if top > -5 or foot - top < DUSK_FADE:
+        return None
+    # haze over the horizon has no edge either: there the sky lets go little by little, as far as the haze itself changes
+    alpha, core = outline(lab, core, s), core.astype(np.float32)
+    shape = L.shape
+    far = [large(blur(small(x, 4), 60 * s / 4), shape) for x in (core, *(lab[..., c] * core for c in range(3)))]
+    apart = np.sqrt(sum((soft(lab[..., c], 2 * s) - far[c + 1] / (far[0] + 1e-3)) ** 2 for c in range(3)))
+    plain = 1 - ramp(soft(np.abs(L - soft(L, 2 * s)), 6 * s), .7, 1.6)          # facades and lit windows are no haze
+    haze = (1 - ramp(apart, HAZE[0], HAZE[1])) * ramp(far[0], .02, .3) * plain
+    return core, np.maximum(alpha, haze)
+
+
+def dusk_sky(photo, draft):
+    """The sky of a dusk photo, only when G made more of the fade that the photo itself has: never a sunset G made up."""
+    found = fading_sky(photo)
+    if found is None:
+        return None
+    core = found[0]
+    spread = [np.stack([broad(x[..., c], core, .026 * max(core.shape)) for c in (1, 2)], -1)[core > 0][::97] for x in (photo, draft)]
+    mine, theirs = (x - x.mean(0) for x in spread)
+    size = [float(np.sqrt((x ** 2).sum(1).mean())) for x in (mine, theirs)]
+    same = float((mine * theirs).sum(1).mean()) / (size[0] * size[1] + 1e-3)
+    return found if same > DUSK_SAME and size[1] > size[0] else None
 
 
 def clean_sky(photo, picture, draft, coverage=None):
     """The photo's own blue sky plus only the broad gradient of G's change. 2026-12-29, black facade against a blue sky: the
     transfer left a violet band and a bright rim along the facade, and holding the sky's hue afterwards left blotches."""
-    found = blue_sky(photo)
+    found, much = blue_sky(photo), 1
+    if found is None:
+        found, much = dusk_sky(photo, draft), DUSK_SHARE
     if found is None:
         return picture, 0.0
     core, alpha = found
@@ -99,7 +156,7 @@ def clean_sky(photo, picture, draft, coverage=None):
     land = (1 - ramp(alpha, 0, .1)).astype(np.float32)
     out = picture.copy()
     for c in range(3):
-        change = broad(draft[..., c] - photo[..., c], seen, .05 * longest)
+        change = broad(draft[..., c] - photo[..., c], seen, .05 * longest) * (much if c else 1)
         beside = broad(picture[..., c] - photo[..., c], land, 6 * longest / 1536, 2)
         mixed = photo[..., c] + alpha * change + (1 - alpha) * beside
         edge = np.clip(ramp(alpha, 0, .1) + 0, 0, 1)
